@@ -6,12 +6,12 @@ const { authenticateToken } = require('../middleware/authMiddleware');
 const { requirePermission } = require('../middleware/rbacMiddleware');
 const { requireCustomerInAccount } = require('../middleware/tenantGuard');
 
-router.get('/auth', authenticateToken, requirePermission('platforms:connect'), requireCustomerInAccount(), youtubeController.startOAuth);
+router.get('/auth', authenticateToken, requirePermission('platforms:connect'), requireCustomerInAccount({ allowActivating: true }), youtubeController.startOAuth);
 router.get('/auth/callback', youtubeController.handleOAuthCallback);
 
-router.get('/channels', authenticateToken, requirePermission('platforms:connect'), requireCustomerInAccount(), youtubeController.getChannels);
-router.post('/connect', authenticateToken, requirePermission('platforms:connect'), requireCustomerInAccount(), youtubeController.connectChannel);
+router.get('/channels', authenticateToken, requirePermission('platforms:connect'), requireCustomerInAccount({ allowActivating: true }), youtubeController.getChannels);
+router.post('/connect', authenticateToken, requirePermission('platforms:connect'), requireCustomerInAccount({ allowActivating: true }), youtubeController.connectChannel);
 
-router.get('/status', authenticateToken, requireCustomerInAccount(), youtubeController.checkStatus);
+router.get('/status', authenticateToken, requireCustomerInAccount({ allowActivating: true }), youtubeController.checkStatus);
 
 module.exports = router;

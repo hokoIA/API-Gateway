@@ -2,6 +2,7 @@
 // Objetivo: impedir acesso cross-account mesmo que alguém tente "chutar" id_customer.
 
 const { pool } = require('../config/db');
+const { ensurePermissions } = require('./rbacMiddleware');
 
 /**
  * Verifica se um customer pertence à mesma account do usuário logado.
@@ -53,6 +54,15 @@ function requireCustomerInAccount({ allowActivating = false } = {}) {
       if (!status || (status === 'activating' && !allowActivating)) {
         // 404 é melhor para não “vazar” que o recurso existe
         return res.status(404).json({ success: false, message: 'Recurso não encontrado.' });
+      }
+
+      if (status === 'activating') {
+        const loaded = await ensurePermissions(req, res);
+        if (!loaded) return;
+        const permissions = req.user.permissions || [];
+        if (!permissions.includes('activation:manage') && !permissions.includes('*')) {
+          return res.status(403).json({ success: false, message: 'Acesso negado. Permissão insuficiente.' });
+        }
       }
 
       req.customerStatus = status;

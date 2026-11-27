@@ -2,7 +2,7 @@
 const { google } = require('googleapis')
 const axios = require('axios');
 const { pool } = require('../config/db');
-const { customerBelongsToAccount } = require('../middleware/tenantGuard');
+const { encodeOAuthState, decodeOAuthState, getCallbackCustomerContext, oauthReturnUrl } = require('../services/oauthActivation');
 const { getValidAccessTokenCustomer } = require('../helpers/googleAnalyticsHelpers');
 const { processCustomerMetricsPlatform } = require('../usecases/processCustomerMetricsUseCase');
 const { oauthConfig } = require('../config/oauth');
@@ -35,15 +35,12 @@ function hasRequiredAnalyticsScope(raw) {
     return parseScopes(raw).includes(GOOGLE_ANALYTICS_READONLY_SCOPE);
 }
 
-function encodeState(obj) { return Buffer.from(JSON.stringify(obj)).toString('base64url'); }
-function decodeState(state) { return JSON.parse(Buffer.from(state, 'base64url').toString('utf8')); }
-
 exports.startOAuth = async (req, res) => {
     try {
         const id_customer = req.query.id_customer;
         if (!id_customer) return res.status(400).send('id_customer é obrigatório');
 
-        const state = encodeState({ id_user: req.user.id, id_customer });
+        const state = encodeOAuthState({ id_user: req.user.id, id_customer }, 'google_analytics');
 
         const authUrl = oauth2Client.generateAuthUrl({
             access_type: 'offline',
@@ -66,19 +63,14 @@ exports.handleOAuthCallback = async (req, res) => {
     if (!state) return res.status(400).send('State não encontrado.');
 
     let decoded;
-    try { decoded = decodeState(state); } catch (e) { return res.status(400).send('State inválido.'); }
+    try { decoded = decodeOAuthState(state, 'google_analytics'); } catch (e) { return res.status(400).send('State inválido.'); }
 
-    const { id_user, id_customer } = decoded || {};
+    const { id_user, id_customer, signed } = decoded || {};
     if (!id_user || !id_customer) return res.status(400).send('State incompleto.');
 
     try {
-        // Tenant Guard (sem depender de cookie): garante que o customer é da mesma account do id_user
-        const uRes = await pool.query('SELECT id_account FROM "user" WHERE id_user = $1 LIMIT 1', [Number(id_user)]);
-        if (!uRes.rows.length) return res.status(400).send('Usuário inválido.');
-
-        const id_account = uRes.rows[0].id_account;
-        const ok = await customerBelongsToAccount(id_customer, id_account);
-        if (!ok) return res.status(404).send('Recurso não encontrado.');
+        const context = await getCallbackCustomerContext(id_user, id_customer, signed);
+        if (!context) return res.status(404).send('Recurso não encontrado.');
 
         const { tokens } = await oauth2Client.getToken(code);
         oauth2Client.setCredentials(tokens);
@@ -117,10 +109,10 @@ exports.handleOAuthCallback = async (req, res) => {
         );
 
         if (!hasAnalyticsScope) {
-            return res.redirect(`${FRONTEND_URL}/clientes?open=${encodeURIComponent(id_customer)}&ga_error=missing_analytics_scope`);
+            return res.redirect(oauthReturnUrl(FRONTEND_URL, id_customer, context.status, { ga_error: 'missing_analytics_scope' }));
         }
 
-        return res.redirect(`${FRONTEND_URL}/clientes?open=${encodeURIComponent(id_customer)}`);
+        return res.redirect(oauthReturnUrl(FRONTEND_URL, id_customer, context.status));
     } catch (error) {
         console.error('Erro OAuth callback GA:', error.response?.data || error);
         return res.status(500).send('Erro ao autenticar com o Google');

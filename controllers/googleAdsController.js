@@ -1,7 +1,7 @@
 const { google } = require('googleapis');
 const crypto = require('crypto');
 const { pool } = require('../config/db');
-const { customerBelongsToAccount } = require('../middleware/tenantGuard');
+const { getCallbackCustomerContext, oauthReturnUrl } = require('../services/oauthActivation');
 const { oauthConfig } = require('../config/oauth');
 const { getValidGoogleAdsAccessToken } = require('../helpers/googleAdsHelpers');
 const googleAdsService = require('../services/googleAdsService');
@@ -91,7 +91,7 @@ function decodeState(value) {
   if (!decoded.exp || Number(decoded.exp) < Date.now()) {
     throw new Error('State expirado');
   }
-  return decoded;
+  return { ...decoded, signed: true };
 }
 
 function parseScopes(value) {
@@ -214,16 +214,6 @@ async function getInsightsWithLoginFallback({
   }
 }
 
-async function assertCallbackTenant(idUser, idCustomer) {
-  const userResult = await pool.query(
-    'SELECT id_account FROM "user" WHERE id_user = $1 LIMIT 1',
-    [Number(idUser)]
-  );
-  const accountId = userResult.rows[0]?.id_account;
-  if (!accountId) return false;
-  return customerBelongsToAccount(idCustomer, accountId);
-}
-
 exports.startOAuth = async (req, res) => {
   try {
     assertGoogleAdsOAuthConfigured();
@@ -256,13 +246,13 @@ exports.handleOAuthCallback = async (req, res) => {
     return res.status(400).send('State invalido');
   }
 
-  const { id_user: idUser, id_customer: idCustomer } = decoded || {};
+  const { id_user: idUser, id_customer: idCustomer, signed } = decoded || {};
   if (!idUser || !idCustomer) return res.status(400).send('State incompleto');
 
   try {
     assertGoogleAdsOAuthConfigured();
-    const belongs = await assertCallbackTenant(idUser, idCustomer);
-    if (!belongs) return res.status(404).send('Recurso nao encontrado');
+    const context = await getCallbackCustomerContext(idUser, idCustomer, signed === true);
+    if (!context) return res.status(404).send('Recurso nao encontrado');
 
     const { tokens } = await oauth2Client.getToken(code);
     oauth2Client.setCredentials(tokens);
@@ -311,12 +301,12 @@ exports.handleOAuthCallback = async (req, res) => {
       ]
     );
 
-    const suffix = hasGoogleAdsScope(scopes)
-      ? ''
-      : '&google_ads_error=missing_scope';
-    return res.redirect(
-      `${FRONTEND_URL}/clientes?open=${encodeURIComponent(idCustomer)}${suffix}`
-    );
+    return res.redirect(oauthReturnUrl(
+      FRONTEND_URL,
+      idCustomer,
+      context.status,
+      hasGoogleAdsScope(scopes) ? {} : { google_ads_error: 'missing_scope' }
+    ));
   } catch (error) {
     console.error('Google Ads OAuth callback:', toSafeError(error));
     return res.status(500).send('Erro ao autenticar com Google Ads');

@@ -7,6 +7,7 @@ const { oauthConfig } = require('../config/oauth');
 const metaAdsService = require('../services/metaAdsService');
 const { schedulePlatformSync } = require('../services/platformSyncScheduler');
 const { toSafeError } = require('../utils/safeError');
+const { encodeOAuthState, decodeOAuthState, getCallbackCustomerContext, oauthReturnUrl } = require('../services/oauthActivation');
 const {
   META_ADS_PLATFORM,
   buildMetaAdsStatus,
@@ -65,15 +66,6 @@ function normalizePeriodInput(body = {}) {
   };
 }
 
-function encodeState(obj) {
-  return Buffer.from(JSON.stringify(obj)).toString('base64');
-}
-
-function decodeState(state) {
-  const json = Buffer.from(String(state || ''), 'base64').toString('utf8');
-  return JSON.parse(json);
-}
-
 async function getMetaTokenForCustomer(id_customer) {
   // token é o mesmo pro Meta, então pega o primeiro que existir (facebook/instagram)
   const r = await pool.query(
@@ -105,14 +97,14 @@ exports.startOAuth = async (req, res) => {
       return res.status(400).send('id_customer é obrigatório');
     }
 
-    const ok = await checkCustomerBelongsToUser(id_customer, id_user);
+    const ok = await checkCustomerBelongsToUser(id_customer, id_user, true);
     if (!ok) return res.status(403).send('Cliente não pertence ao usuário');
 
-    const state = encodeState({
+    const state = encodeOAuthState({
       id_user,
       id_customer,
       requested_platform: requestedPlatform
-    });
+    }, 'meta');
 
     const params = querystring.stringify({
       client_id: APP_ID,
@@ -134,11 +126,15 @@ exports.handleOAuthCallback = async (req, res) => {
     const { code, state } = req.query;
     if (!code || !state) return res.status(400).send('Code/state ausentes');
 
-    const { id_user, id_customer, requested_platform } = decodeState(state);
+    let decoded;
+    try { decoded = decodeOAuthState(state, 'meta'); }
+    catch (_) { return res.status(400).send('State inválido.'); }
+    const { id_user, id_customer, requested_platform, signed } = decoded;
+    if (!id_user || !id_customer) return res.status(400).send('State incompleto.');
 
     // segurança: garante que o cliente é do usuário
-    const ok = await checkCustomerBelongsToUser(id_customer, id_user);
-    if (!ok) return res.status(403).send('Cliente não pertence ao usuário');
+    const context = await getCallbackCustomerContext(id_user, id_customer, signed);
+    if (!context) return res.status(404).send('Recurso não encontrado.');
 
     // troca code por short-lived token
     const tokenRes = await axios.get(`${GRAPH_BASE_URL}/oauth/access_token`, {
@@ -202,7 +198,7 @@ exports.handleOAuthCallback = async (req, res) => {
     }
 
     // volta pro acordeão do cliente (platformsPage não entra mais)
-    return res.redirect(`${FRONTEND_URL}/clientes?open=${encodeURIComponent(id_customer)}`);
+    return res.redirect(oauthReturnUrl(FRONTEND_URL, id_customer, context.status));
   } catch (err) {
     console.error('handleOAuthCallback error:', toSafeError(err));
     return res.status(500).send('Erro no callback OAuth Meta');
@@ -216,7 +212,7 @@ exports.getMetaPages = async (req, res) => {
 
     if (!id_customer) return res.status(400).json({ success: false, message: 'id_customer é obrigatório' });
 
-    const ok = await checkCustomerBelongsToUser(id_customer, id_user);
+    const ok = await checkCustomerBelongsToUser(id_customer, id_user, true);
     if (!ok) return res.status(403).json({ success: false, message: 'Cliente não pertence ao usuário' });
 
     const tokenRow = await getMetaTokenForCustomer(id_customer);
@@ -289,7 +285,7 @@ exports.connectResource = async (req, res) => {
       return res.status(400).json({ success: false, message: 'platform inválida' });
     }
 
-    const ok = await checkCustomerBelongsToUser(id_customer, id_user);
+    const ok = await checkCustomerBelongsToUser(id_customer, id_user, true);
     if (!ok) return res.status(403).json({ success: false, message: 'Cliente não pertence ao usuário' });
 
     const p = String(platform).toLowerCase();
@@ -369,7 +365,7 @@ exports.getMetaAdAccounts = async (req, res) => {
 
     if (!id_customer) return res.status(400).json({ success: false, message: 'id_customer e obrigatorio' });
 
-    const ok = await checkCustomerBelongsToUser(id_customer, id_user);
+    const ok = await checkCustomerBelongsToUser(id_customer, id_user, true);
     if (!ok) return res.status(403).json({ success: false, message: 'Cliente nao pertence ao usuario' });
 
     const tokenRow = await getMetaTokenForCustomer(id_customer);
@@ -415,7 +411,7 @@ exports.connectMetaAdAccount = async (req, res) => {
       return res.status(400).json({ success: false, message: 'id_customer e resource_id sao obrigatorios' });
     }
 
-    const ok = await checkCustomerBelongsToUser(id_customer, id_user);
+    const ok = await checkCustomerBelongsToUser(id_customer, id_user, true);
     if (!ok) return res.status(403).json({ success: false, message: 'Cliente nao pertence ao usuario' });
 
     const tokenRow = await getMetaTokenForCustomer(id_customer);
@@ -488,7 +484,7 @@ exports.getMetaAdsStatus = async (req, res) => {
 
     if (!id_customer) return res.status(400).json({ success: false, message: 'id_customer e obrigatorio' });
 
-    const ok = await checkCustomerBelongsToUser(id_customer, id_user);
+    const ok = await checkCustomerBelongsToUser(id_customer, id_user, true);
     if (!ok) return res.status(403).json({ success: false, message: 'Cliente nao pertence ao usuario' });
 
     const result = await pool.query(
@@ -601,7 +597,7 @@ exports.checkMetaStatus = async (req, res) => {
     const { id_customer } = req.query;
 
     if (id_customer) {
-      const ok = await checkCustomerBelongsToUser(id_customer, id_user);
+      const ok = await checkCustomerBelongsToUser(id_customer, id_user, true);
       if (!ok) return res.status(403).json({ success: false });
 
       const r = await pool.query(

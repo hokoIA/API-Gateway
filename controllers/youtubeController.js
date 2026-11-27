@@ -1,7 +1,7 @@
 // Arquivo: controllers/youtubeController.js
 const { google } = require('googleapis')
 const { pool } = require('../config/db');
-const { customerBelongsToAccount } = require('../middleware/tenantGuard');
+const { encodeOAuthState, decodeOAuthState, getCallbackCustomerContext, oauthReturnUrl } = require('../services/oauthActivation');
 const { getValidYouTubeClientCustomer } = require('../helpers/youtubeHelpers');
 const { processCustomerMetricsPlatform } = require('../usecases/processCustomerMetricsUseCase');
 const { oauthConfig } = require('../config/oauth');
@@ -18,9 +18,6 @@ const oauth2Client = new google.auth.OAuth2(
     GOOGLE_REDIRECT_URI
 );
 
-function encodeState(obj) { return Buffer.from(JSON.stringify(obj)).toString('base64url'); }
-function decodeState(state) { return JSON.parse(Buffer.from(state, 'base64url').toString('utf8')); }
-
 exports.startOAuth = (req, res) => {
     const id_customer = req.query.id_customer;
     if (!id_customer) return res.status(400).send('id_customer é obrigatório');
@@ -32,7 +29,7 @@ exports.startOAuth = (req, res) => {
         'https://www.googleapis.com/auth/userinfo.profile'
     ];
 
-    const state = encodeState({ id_user: req.user.id, id_customer });
+    const state = encodeOAuthState({ id_user: req.user.id, id_customer }, 'youtube');
 
     const authUrl = oauth2Client.generateAuthUrl({
         access_type: 'offline',
@@ -51,16 +48,13 @@ exports.handleOAuthCallback = async (req, res) => {
     if (!state) return res.status(400).send('State não encontrado.');
 
     let decoded;
-    try { decoded = decodeState(state); } catch (e) { return res.status(400).send('State inválido.'); }
+    try { decoded = decodeOAuthState(state, 'youtube'); } catch (e) { return res.status(400).send('State inválido.'); }
 
-    const { id_user, id_customer } = decoded || {};
+    const { id_user, id_customer, signed } = decoded || {};
     if (!id_user || !id_customer) return res.status(400).send('State incompleto.');
 
-    // Tenant Guard (callback não tem cookie)
-    const uRes = await pool.query('SELECT id_account FROM "user" WHERE id_user = $1 LIMIT 1', [Number(id_user)]);
-    if (!uRes.rows.length) return res.status(400).send('Usuário inválido.');
-    const okTenant = await customerBelongsToAccount(id_customer, uRes.rows[0].id_account);
-    if (!okTenant) return res.status(404).send('Recurso não encontrado.');
+    const context = await getCallbackCustomerContext(id_user, id_customer, signed);
+    if (!context) return res.status(404).send('Recurso não encontrado.');
 
     try {
         const { tokens } = await oauth2Client.getToken(code);
@@ -92,7 +86,7 @@ exports.handleOAuthCallback = async (req, res) => {
             [id_customer, userInfo.id, tokens.access_token, tokens.refresh_token || null, expiresAt, tokens.scope || null]
         );
 
-        return res.redirect(`${FRONTEND_URL}/clientes?open=${encodeURIComponent(id_customer)}`);
+        return res.redirect(oauthReturnUrl(FRONTEND_URL, id_customer, context.status));
     } catch (error) {
         console.error('Erro OAuth callback YouTube:', error.response?.data || error);
         return res.status(500).send('Erro ao autenticar com o YouTube');

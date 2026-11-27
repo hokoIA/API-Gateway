@@ -36,3 +36,16 @@ package-lock.json
 # Arquivos de teste
 tests/
 *.test.js
+
+# Testes de segurança da Ativação mantidos no repositório.
+!tests/
+!tests/unit/
+!tests/unit/oauthActivation.test.js
+!tests/unit/activationTenantGuard.test.js
+!tests/unit/activationMaterialRepository.test.js
+!tests/unit/activationEvaluation.test.js
+!tests/unit/activationCleanup.test.js
+!tests/unit/strategicObservationContract.test.js
+!tests/unit/strategicSourceRepository.test.js
+!tests/unit/strategicMaterialSourceClient.test.js
+!tests/unit/strategicExecutionDispatch.test.js

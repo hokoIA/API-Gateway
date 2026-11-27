@@ -1,11 +1,8 @@
--- ho.ko AI.nalytics - canonical database schema
--- Source of truth for the current PostgreSQL structure; generated from the live catalog at 2026-11-16T16:23:53Z.
--- Schema only: no row data, credentials, owners or grants. Permission assignments are tracked in migrations.
-
 --
 -- PostgreSQL database dump
 --
 
+\restrict DhADReEVlUeby2XHztDdL69mL8mI9DGtim8QyS5J8sYWorxHftSlWJ5Uaqgnps9
 
 -- Dumped from database version 16.13
 -- Dumped by pg_dump version 17.11
@@ -13,6 +10,7 @@
 SET statement_timeout = 0;
 SET lock_timeout = 0;
 SET idle_in_transaction_session_timeout = 0;
+SET transaction_timeout = 0;
 SET client_encoding = 'UTF8';
 SET standard_conforming_strings = on;
 SELECT pg_catalog.set_config('search_path', '', false);
@@ -33,6 +31,13 @@ CREATE SCHEMA kanban;
 --
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public;
+
+
+--
+-- Name: EXTENSION pgcrypto; Type: COMMENT; Schema: -; Owner: -
+--
+
+COMMENT ON EXTENSION pgcrypto IS 'cryptographic functions';
 
 
 --
@@ -267,6 +272,129 @@ CREATE SEQUENCE public.accounts_id_account_seq
 --
 
 ALTER SEQUENCE public.accounts_id_account_seq OWNED BY public.accounts.id_account;
+
+
+--
+-- Name: activation_authorization; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.activation_authorization (
+    id_authorization uuid DEFAULT gen_random_uuid() NOT NULL,
+    id_activation uuid NOT NULL,
+    id_evaluation uuid NOT NULL,
+    authorized_by_user_id integer NOT NULL,
+    authorized_with_limitations boolean DEFAULT false NOT NULL,
+    authorized_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: activation_evaluation; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.activation_evaluation (
+    id_evaluation uuid DEFAULT gen_random_uuid() NOT NULL,
+    id_activation uuid NOT NULL,
+    round integer NOT NULL,
+    requirement_revision integer NOT NULL,
+    status text DEFAULT 'queued'::text NOT NULL,
+    orchestrator_event_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    gate_status text,
+    context_minimum_available boolean,
+    requires_human_review boolean DEFAULT false NOT NULL,
+    summary text,
+    additional_requirements jsonb DEFAULT '[]'::jsonb NOT NULL,
+    limitations jsonb DEFAULT '[]'::jsonb NOT NULL,
+    evidence jsonb DEFAULT '[]'::jsonb NOT NULL,
+    error_code text,
+    requested_by_user_id integer NOT NULL,
+    requested_at timestamp with time zone DEFAULT now() NOT NULL,
+    started_at timestamp with time zone,
+    completed_at timestamp with time zone,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT activation_evaluation_additional_requirements_check CHECK ((jsonb_typeof(additional_requirements) = 'array'::text)),
+    CONSTRAINT activation_evaluation_evidence_check CHECK ((jsonb_typeof(evidence) = 'array'::text)),
+    CONSTRAINT activation_evaluation_gate_status_check CHECK ((gate_status = ANY (ARRAY['blocked'::text, 'ready_with_limitations'::text, 'ready'::text]))),
+    CONSTRAINT activation_evaluation_limitations_check CHECK ((jsonb_typeof(limitations) = 'array'::text)),
+    CONSTRAINT activation_evaluation_round_check CHECK ((round > 0)),
+    CONSTRAINT activation_evaluation_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'completed'::text, 'failed'::text])))
+);
+
+
+--
+-- Name: activation_material; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.activation_material (
+    id_material uuid DEFAULT gen_random_uuid() NOT NULL,
+    id_activation uuid NOT NULL,
+    source_type text NOT NULL,
+    title text NOT NULL,
+    original_name text,
+    mime_type text,
+    size_bytes bigint,
+    checksum_sha256 character(64),
+    status text DEFAULT 'received'::text NOT NULL,
+    orchestrator_event_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    document_id text,
+    document_version integer DEFAULT 1 NOT NULL,
+    error_code text,
+    created_by_user_id integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    processing_started_at timestamp with time zone,
+    processed_at timestamp with time zone,
+    CONSTRAINT activation_material_document_version_check CHECK ((document_version > 0)),
+    CONSTRAINT activation_material_size_bytes_check CHECK ((size_bytes >= 0)),
+    CONSTRAINT activation_material_source_type_check CHECK ((source_type = ANY (ARRAY['file'::text, 'meeting_notes'::text, 'text'::text]))),
+    CONSTRAINT activation_material_status_check CHECK ((status = ANY (ARRAY['received'::text, 'processing'::text, 'processed'::text, 'failed'::text]))),
+    CONSTRAINT activation_material_title_check CHECK ((length(TRIM(BOTH FROM title)) > 0))
+);
+
+
+--
+-- Name: activation_material_coverage; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.activation_material_coverage (
+    id_coverage uuid DEFAULT gen_random_uuid() NOT NULL,
+    id_material uuid NOT NULL,
+    revision integer NOT NULL,
+    requirement_code text NOT NULL,
+    source text NOT NULL,
+    evidence_ref text NOT NULL,
+    created_by_user_id integer,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT activation_material_coverage_check CHECK (((source <> 'manual'::text) OR (created_by_user_id IS NOT NULL))),
+    CONSTRAINT activation_material_coverage_evidence_ref_check CHECK ((length(TRIM(BOTH FROM evidence_ref)) > 0)),
+    CONSTRAINT activation_material_coverage_source_check CHECK ((source = ANY (ARRAY['automatic'::text, 'manual'::text])))
+);
+
+
+--
+-- Name: activation_requirement; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.activation_requirement (
+    revision integer NOT NULL,
+    code text NOT NULL,
+    label text NOT NULL,
+    description text,
+    CONSTRAINT activation_requirement_code_check CHECK ((length(TRIM(BOTH FROM code)) > 0)),
+    CONSTRAINT activation_requirement_label_check CHECK ((length(TRIM(BOTH FROM label)) > 0))
+);
+
+
+--
+-- Name: activation_requirement_revision; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.activation_requirement_revision (
+    revision integer NOT NULL,
+    is_current boolean DEFAULT false NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT activation_requirement_revision_revision_check CHECK ((revision > 0))
+);
 
 
 --
@@ -733,6 +861,164 @@ ALTER SEQUENCE public.roles_id_role_seq OWNED BY public.roles.id_role;
 
 
 --
+-- Name: strategic_decision; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.strategic_decision (
+    id_decision uuid DEFAULT gen_random_uuid() NOT NULL,
+    id_account bigint NOT NULL,
+    id_customer integer NOT NULL,
+    id_execution uuid NOT NULL,
+    id_output uuid NOT NULL,
+    source_decision_key text NOT NULL,
+    title text NOT NULL,
+    original_text text NOT NULL,
+    original_payload jsonb DEFAULT '{}'::jsonb NOT NULL,
+    evidence jsonb DEFAULT '[]'::jsonb NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    adopted_title text,
+    adopted_text text,
+    deliberated_by_user_id integer,
+    deliberated_at timestamp with time zone,
+    version integer DEFAULT 1 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT strategic_decision_check CHECK ((((status = 'pending'::text) AND (adopted_title IS NULL) AND (adopted_text IS NULL) AND (deliberated_by_user_id IS NULL) AND (deliberated_at IS NULL)) OR ((status = 'rejected'::text) AND (adopted_title IS NULL) AND (adopted_text IS NULL) AND (deliberated_at IS NOT NULL)) OR ((status = 'accepted'::text) AND (adopted_title IS NOT NULL) AND (adopted_text IS NOT NULL) AND (deliberated_at IS NOT NULL)))),
+    CONSTRAINT strategic_decision_evidence_check CHECK ((jsonb_typeof(evidence) = 'array'::text)),
+    CONSTRAINT strategic_decision_original_payload_check CHECK ((jsonb_typeof(original_payload) = 'object'::text)),
+    CONSTRAINT strategic_decision_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'accepted'::text, 'rejected'::text]))),
+    CONSTRAINT strategic_decision_version_check CHECK ((version > 0))
+);
+
+
+--
+-- Name: strategic_direction_publication; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.strategic_direction_publication (
+    id_publication uuid DEFAULT gen_random_uuid() NOT NULL,
+    id_account bigint NOT NULL,
+    id_customer integer NOT NULL,
+    id_decision uuid NOT NULL,
+    id_strategic_goal uuid NOT NULL,
+    document_version integer DEFAULT 1 NOT NULL,
+    status text DEFAULT 'queued'::text NOT NULL,
+    document_id text,
+    error_code text,
+    attempt_count integer DEFAULT 0 NOT NULL,
+    next_attempt_at timestamp with time zone DEFAULT now() NOT NULL,
+    published_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    lease_token uuid,
+    lease_expires_at timestamp with time zone,
+    last_attempt_at timestamp with time zone,
+    CONSTRAINT strategic_direction_publication_attempt_count_check CHECK ((attempt_count >= 0)),
+    CONSTRAINT strategic_direction_publication_check CHECK (((status <> 'published'::text) OR ((document_id IS NOT NULL) AND (published_at IS NOT NULL)))),
+    CONSTRAINT strategic_direction_publication_document_version_check CHECK ((document_version > 0)),
+    CONSTRAINT strategic_direction_publication_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'publishing'::text, 'published'::text, 'failed'::text, 'superseded'::text])))
+);
+
+
+--
+-- Name: strategic_execution; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.strategic_execution (
+    id_execution uuid DEFAULT gen_random_uuid() NOT NULL,
+    id_account bigint NOT NULL,
+    id_customer integer NOT NULL,
+    trigger_reason text NOT NULL,
+    trigger_key text NOT NULL,
+    requested_by_user_id integer,
+    status text DEFAULT 'queued'::text NOT NULL,
+    contract_version integer DEFAULT 1 NOT NULL,
+    error_code text,
+    requested_at timestamp with time zone DEFAULT now() NOT NULL,
+    started_at timestamp with time zone,
+    completed_at timestamp with time zone,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    attempt_count integer DEFAULT 0 NOT NULL,
+    next_attempt_at timestamp with time zone DEFAULT now() NOT NULL,
+    lease_token uuid,
+    lease_expires_at timestamp with time zone,
+    orchestrator_execution_id text,
+    last_dispatched_at timestamp with time zone,
+    CONSTRAINT strategic_execution_attempt_count_check CHECK ((attempt_count >= 0)),
+    CONSTRAINT strategic_execution_contract_version_check CHECK ((contract_version > 0)),
+    CONSTRAINT strategic_execution_lease_pair_check CHECK ((((lease_token IS NULL) AND (lease_expires_at IS NULL)) OR ((lease_token IS NOT NULL) AND (lease_expires_at IS NOT NULL)))),
+    CONSTRAINT strategic_execution_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'completed'::text, 'failed'::text]))),
+    CONSTRAINT strategic_execution_trigger_reason_check CHECK ((trigger_reason = ANY (ARRAY['activation'::text, 'periodic'::text, 'operational_close'::text, 'manual'::text])))
+);
+
+
+--
+-- Name: strategic_goal; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.strategic_goal (
+    id_strategic_goal uuid DEFAULT gen_random_uuid() NOT NULL,
+    id_account bigint NOT NULL,
+    id_customer integer NOT NULL,
+    id_decision uuid NOT NULL,
+    title text NOT NULL,
+    description text NOT NULL,
+    starts_on date NOT NULL,
+    ends_on date NOT NULL,
+    status text DEFAULT 'active'::text NOT NULL,
+    created_by_user_id integer,
+    updated_by_user_id integer,
+    deactivated_at timestamp with time zone,
+    version integer DEFAULT 1 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT strategic_goal_check CHECK ((ends_on >= starts_on)),
+    CONSTRAINT strategic_goal_check1 CHECK ((((status = 'active'::text) AND (deactivated_at IS NULL)) OR (status = 'inactive'::text))),
+    CONSTRAINT strategic_goal_status_check CHECK ((status = ANY (ARRAY['active'::text, 'inactive'::text]))),
+    CONSTRAINT strategic_goal_version_check CHECK ((version > 0))
+);
+
+
+--
+-- Name: strategic_goal_extension; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.strategic_goal_extension (
+    id_extension uuid DEFAULT gen_random_uuid() NOT NULL,
+    id_strategic_goal uuid NOT NULL,
+    previous_ends_on date NOT NULL,
+    new_ends_on date NOT NULL,
+    changed_by_user_id integer,
+    changed_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT strategic_goal_extension_check CHECK ((new_ends_on > previous_ends_on))
+);
+
+
+--
+-- Name: strategic_stage_output; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.strategic_stage_output (
+    id_output uuid DEFAULT gen_random_uuid() NOT NULL,
+    id_execution uuid NOT NULL,
+    stage text NOT NULL,
+    status text DEFAULT 'queued'::text NOT NULL,
+    content jsonb,
+    evidence jsonb DEFAULT '[]'::jsonb NOT NULL,
+    error_code text,
+    contract_version integer DEFAULT 1 NOT NULL,
+    started_at timestamp with time zone,
+    completed_at timestamp with time zone,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT strategic_stage_output_check CHECK (((status <> 'completed'::text) OR (content IS NOT NULL))),
+    CONSTRAINT strategic_stage_output_contract_version_check CHECK ((contract_version > 0)),
+    CONSTRAINT strategic_stage_output_evidence_check CHECK ((jsonb_typeof(evidence) = 'array'::text)),
+    CONSTRAINT strategic_stage_output_stage_check CHECK ((stage = ANY (ARRAY['observe'::text, 'interpret'::text, 'decide'::text]))),
+    CONSTRAINT strategic_stage_output_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'completed'::text, 'failed'::text])))
+);
+
+
+--
 -- Name: stripe_events; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1156,6 +1442,102 @@ ALTER TABLE ONLY public.accounts
 
 
 --
+-- Name: activation_authorization activation_authorization_id_activation_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activation_authorization
+    ADD CONSTRAINT activation_authorization_id_activation_key UNIQUE (id_activation);
+
+
+--
+-- Name: activation_authorization activation_authorization_id_evaluation_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activation_authorization
+    ADD CONSTRAINT activation_authorization_id_evaluation_key UNIQUE (id_evaluation);
+
+
+--
+-- Name: activation_authorization activation_authorization_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activation_authorization
+    ADD CONSTRAINT activation_authorization_pkey PRIMARY KEY (id_authorization);
+
+
+--
+-- Name: activation_evaluation activation_evaluation_id_activation_round_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activation_evaluation
+    ADD CONSTRAINT activation_evaluation_id_activation_round_key UNIQUE (id_activation, round);
+
+
+--
+-- Name: activation_evaluation activation_evaluation_orchestrator_event_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activation_evaluation
+    ADD CONSTRAINT activation_evaluation_orchestrator_event_id_key UNIQUE (orchestrator_event_id);
+
+
+--
+-- Name: activation_evaluation activation_evaluation_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activation_evaluation
+    ADD CONSTRAINT activation_evaluation_pkey PRIMARY KEY (id_evaluation);
+
+
+--
+-- Name: activation_material_coverage activation_material_coverage_id_material_revision_requireme_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activation_material_coverage
+    ADD CONSTRAINT activation_material_coverage_id_material_revision_requireme_key UNIQUE (id_material, revision, requirement_code, source);
+
+
+--
+-- Name: activation_material_coverage activation_material_coverage_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activation_material_coverage
+    ADD CONSTRAINT activation_material_coverage_pkey PRIMARY KEY (id_coverage);
+
+
+--
+-- Name: activation_material activation_material_orchestrator_event_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activation_material
+    ADD CONSTRAINT activation_material_orchestrator_event_id_key UNIQUE (orchestrator_event_id);
+
+
+--
+-- Name: activation_material activation_material_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activation_material
+    ADD CONSTRAINT activation_material_pkey PRIMARY KEY (id_material);
+
+
+--
+-- Name: activation_requirement activation_requirement_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activation_requirement
+    ADD CONSTRAINT activation_requirement_pkey PRIMARY KEY (revision, code);
+
+
+--
+-- Name: activation_requirement_revision activation_requirement_revision_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activation_requirement_revision
+    ADD CONSTRAINT activation_requirement_revision_pkey PRIMARY KEY (revision);
+
+
+--
 -- Name: customer_activation customer_activation_id_customer_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1313,6 +1695,86 @@ ALTER TABLE ONLY public.role_permissions
 
 ALTER TABLE ONLY public.roles
     ADD CONSTRAINT roles_pkey PRIMARY KEY (id_role);
+
+
+--
+-- Name: strategic_decision strategic_decision_id_execution_source_decision_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_decision
+    ADD CONSTRAINT strategic_decision_id_execution_source_decision_key_key UNIQUE (id_execution, source_decision_key);
+
+
+--
+-- Name: strategic_decision strategic_decision_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_decision
+    ADD CONSTRAINT strategic_decision_pkey PRIMARY KEY (id_decision);
+
+
+--
+-- Name: strategic_direction_publication strategic_direction_publicati_id_strategic_goal_document_ve_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_direction_publication
+    ADD CONSTRAINT strategic_direction_publicati_id_strategic_goal_document_ve_key UNIQUE (id_strategic_goal, document_version);
+
+
+--
+-- Name: strategic_direction_publication strategic_direction_publication_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_direction_publication
+    ADD CONSTRAINT strategic_direction_publication_pkey PRIMARY KEY (id_publication);
+
+
+--
+-- Name: strategic_execution strategic_execution_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_execution
+    ADD CONSTRAINT strategic_execution_pkey PRIMARY KEY (id_execution);
+
+
+--
+-- Name: strategic_goal_extension strategic_goal_extension_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_goal_extension
+    ADD CONSTRAINT strategic_goal_extension_pkey PRIMARY KEY (id_extension);
+
+
+--
+-- Name: strategic_goal strategic_goal_id_decision_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_goal
+    ADD CONSTRAINT strategic_goal_id_decision_key UNIQUE (id_decision);
+
+
+--
+-- Name: strategic_goal strategic_goal_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_goal
+    ADD CONSTRAINT strategic_goal_pkey PRIMARY KEY (id_strategic_goal);
+
+
+--
+-- Name: strategic_stage_output strategic_stage_output_id_execution_stage_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_stage_output
+    ADD CONSTRAINT strategic_stage_output_id_execution_stage_key UNIQUE (id_execution, stage);
+
+
+--
+-- Name: strategic_stage_output strategic_stage_output_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_stage_output
+    ADD CONSTRAINT strategic_stage_output_pkey PRIMARY KEY (id_output);
 
 
 --
@@ -1479,6 +1941,27 @@ CREATE INDEX idx_accounts_status ON public.accounts USING btree (status);
 
 
 --
+-- Name: idx_activation_coverage_requirement; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_activation_coverage_requirement ON public.activation_material_coverage USING btree (revision, requirement_code);
+
+
+--
+-- Name: idx_activation_evaluation_activation_requested; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_activation_evaluation_activation_requested ON public.activation_evaluation USING btree (id_activation, requested_at DESC);
+
+
+--
+-- Name: idx_activation_material_activation_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_activation_material_activation_created ON public.activation_material USING btree (id_activation, created_at DESC);
+
+
+--
 -- Name: idx_customer_integrations_customer; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1556,6 +2039,55 @@ CREATE INDEX idx_rp_role ON public.role_permissions USING btree (id_role);
 
 
 --
+-- Name: idx_strategic_decision_customer_status; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_strategic_decision_customer_status ON public.strategic_decision USING btree (id_account, id_customer, status, created_at DESC);
+
+
+--
+-- Name: idx_strategic_direction_publication_lease; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_strategic_direction_publication_lease ON public.strategic_direction_publication USING btree (lease_expires_at) WHERE (status = 'publishing'::text);
+
+
+--
+-- Name: idx_strategic_direction_publication_queue; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_strategic_direction_publication_queue ON public.strategic_direction_publication USING btree (status, next_attempt_at, created_at) WHERE (status = ANY (ARRAY['queued'::text, 'failed'::text]));
+
+
+--
+-- Name: idx_strategic_execution_customer_requested; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_strategic_execution_customer_requested ON public.strategic_execution USING btree (id_account, id_customer, requested_at DESC);
+
+
+--
+-- Name: idx_strategic_execution_dispatch; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_strategic_execution_dispatch ON public.strategic_execution USING btree (status, next_attempt_at, requested_at) WHERE (status = ANY (ARRAY['queued'::text, 'running'::text]));
+
+
+--
+-- Name: idx_strategic_goal_current; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_strategic_goal_current ON public.strategic_goal USING btree (id_account, id_customer, status, starts_on, ends_on);
+
+
+--
+-- Name: idx_strategic_goal_extension_goal; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_strategic_goal_extension_goal ON public.strategic_goal_extension USING btree (id_strategic_goal, changed_at DESC);
+
+
+--
 -- Name: idx_tm_account; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1574,6 +2106,34 @@ CREATE INDEX idx_tm_user ON public.team_members USING btree (id_user);
 --
 
 CREATE INDEX idx_user_id_account ON public."user" USING btree (id_account);
+
+
+--
+-- Name: uq_activation_evaluation_in_progress; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_activation_evaluation_in_progress ON public.activation_evaluation USING btree (id_activation) WHERE (status = ANY (ARRAY['queued'::text, 'running'::text]));
+
+
+--
+-- Name: uq_activation_requirement_current; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_activation_requirement_current ON public.activation_requirement_revision USING btree (is_current) WHERE is_current;
+
+
+--
+-- Name: uq_strategic_execution_one_active_customer; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_strategic_execution_one_active_customer ON public.strategic_execution USING btree (id_account, id_customer) WHERE (status = ANY (ARRAY['queued'::text, 'running'::text]));
+
+
+--
+-- Name: uq_strategic_execution_trigger; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_strategic_execution_trigger ON public.strategic_execution USING btree (id_account, id_customer, trigger_reason, trigger_key);
 
 
 --
@@ -1722,6 +2282,102 @@ ALTER TABLE ONLY kanban.client_profile
 
 ALTER TABLE ONLY kanban.label
     ADD CONSTRAINT label_id_account_fkey FOREIGN KEY (id_account) REFERENCES public.accounts(id_account) ON DELETE CASCADE;
+
+
+--
+-- Name: activation_authorization activation_authorization_authorized_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activation_authorization
+    ADD CONSTRAINT activation_authorization_authorized_by_user_id_fkey FOREIGN KEY (authorized_by_user_id) REFERENCES public."user"(id_user) ON DELETE RESTRICT;
+
+
+--
+-- Name: activation_authorization activation_authorization_id_activation_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activation_authorization
+    ADD CONSTRAINT activation_authorization_id_activation_fkey FOREIGN KEY (id_activation) REFERENCES public.customer_activation(id_activation) ON DELETE CASCADE;
+
+
+--
+-- Name: activation_authorization activation_authorization_id_evaluation_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activation_authorization
+    ADD CONSTRAINT activation_authorization_id_evaluation_fkey FOREIGN KEY (id_evaluation) REFERENCES public.activation_evaluation(id_evaluation) ON DELETE RESTRICT;
+
+
+--
+-- Name: activation_evaluation activation_evaluation_id_activation_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activation_evaluation
+    ADD CONSTRAINT activation_evaluation_id_activation_fkey FOREIGN KEY (id_activation) REFERENCES public.customer_activation(id_activation) ON DELETE CASCADE;
+
+
+--
+-- Name: activation_evaluation activation_evaluation_requested_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activation_evaluation
+    ADD CONSTRAINT activation_evaluation_requested_by_user_id_fkey FOREIGN KEY (requested_by_user_id) REFERENCES public."user"(id_user) ON DELETE RESTRICT;
+
+
+--
+-- Name: activation_evaluation activation_evaluation_requirement_revision_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activation_evaluation
+    ADD CONSTRAINT activation_evaluation_requirement_revision_fkey FOREIGN KEY (requirement_revision) REFERENCES public.activation_requirement_revision(revision) ON DELETE RESTRICT;
+
+
+--
+-- Name: activation_material_coverage activation_material_coverage_created_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activation_material_coverage
+    ADD CONSTRAINT activation_material_coverage_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES public."user"(id_user) ON DELETE RESTRICT;
+
+
+--
+-- Name: activation_material_coverage activation_material_coverage_id_material_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activation_material_coverage
+    ADD CONSTRAINT activation_material_coverage_id_material_fkey FOREIGN KEY (id_material) REFERENCES public.activation_material(id_material) ON DELETE CASCADE;
+
+
+--
+-- Name: activation_material_coverage activation_material_coverage_revision_requirement_code_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activation_material_coverage
+    ADD CONSTRAINT activation_material_coverage_revision_requirement_code_fkey FOREIGN KEY (revision, requirement_code) REFERENCES public.activation_requirement(revision, code) ON DELETE RESTRICT;
+
+
+--
+-- Name: activation_material activation_material_created_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activation_material
+    ADD CONSTRAINT activation_material_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES public."user"(id_user) ON DELETE RESTRICT;
+
+
+--
+-- Name: activation_material activation_material_id_activation_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activation_material
+    ADD CONSTRAINT activation_material_id_activation_fkey FOREIGN KEY (id_activation) REFERENCES public.customer_activation(id_activation) ON DELETE CASCADE;
+
+
+--
+-- Name: activation_requirement activation_requirement_revision_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activation_requirement
+    ADD CONSTRAINT activation_requirement_revision_fkey FOREIGN KEY (revision) REFERENCES public.activation_requirement_revision(revision) ON DELETE RESTRICT;
 
 
 --
@@ -1901,6 +2557,166 @@ ALTER TABLE ONLY public.oauth_states
 
 
 --
+-- Name: strategic_decision strategic_decision_deliberated_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_decision
+    ADD CONSTRAINT strategic_decision_deliberated_by_user_id_fkey FOREIGN KEY (deliberated_by_user_id) REFERENCES public."user"(id_user) ON DELETE SET NULL;
+
+
+--
+-- Name: strategic_decision strategic_decision_id_account_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_decision
+    ADD CONSTRAINT strategic_decision_id_account_fkey FOREIGN KEY (id_account) REFERENCES public.accounts(id_account) ON DELETE CASCADE;
+
+
+--
+-- Name: strategic_decision strategic_decision_id_customer_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_decision
+    ADD CONSTRAINT strategic_decision_id_customer_fkey FOREIGN KEY (id_customer) REFERENCES public.customer(id_customer) ON DELETE CASCADE;
+
+
+--
+-- Name: strategic_decision strategic_decision_id_execution_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_decision
+    ADD CONSTRAINT strategic_decision_id_execution_fkey FOREIGN KEY (id_execution) REFERENCES public.strategic_execution(id_execution) ON DELETE CASCADE;
+
+
+--
+-- Name: strategic_decision strategic_decision_id_output_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_decision
+    ADD CONSTRAINT strategic_decision_id_output_fkey FOREIGN KEY (id_output) REFERENCES public.strategic_stage_output(id_output) ON DELETE CASCADE;
+
+
+--
+-- Name: strategic_direction_publication strategic_direction_publication_id_account_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_direction_publication
+    ADD CONSTRAINT strategic_direction_publication_id_account_fkey FOREIGN KEY (id_account) REFERENCES public.accounts(id_account) ON DELETE CASCADE;
+
+
+--
+-- Name: strategic_direction_publication strategic_direction_publication_id_customer_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_direction_publication
+    ADD CONSTRAINT strategic_direction_publication_id_customer_fkey FOREIGN KEY (id_customer) REFERENCES public.customer(id_customer) ON DELETE CASCADE;
+
+
+--
+-- Name: strategic_direction_publication strategic_direction_publication_id_decision_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_direction_publication
+    ADD CONSTRAINT strategic_direction_publication_id_decision_fkey FOREIGN KEY (id_decision) REFERENCES public.strategic_decision(id_decision) ON DELETE CASCADE;
+
+
+--
+-- Name: strategic_direction_publication strategic_direction_publication_id_strategic_goal_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_direction_publication
+    ADD CONSTRAINT strategic_direction_publication_id_strategic_goal_fkey FOREIGN KEY (id_strategic_goal) REFERENCES public.strategic_goal(id_strategic_goal) ON DELETE CASCADE;
+
+
+--
+-- Name: strategic_execution strategic_execution_id_account_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_execution
+    ADD CONSTRAINT strategic_execution_id_account_fkey FOREIGN KEY (id_account) REFERENCES public.accounts(id_account) ON DELETE CASCADE;
+
+
+--
+-- Name: strategic_execution strategic_execution_id_customer_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_execution
+    ADD CONSTRAINT strategic_execution_id_customer_fkey FOREIGN KEY (id_customer) REFERENCES public.customer(id_customer) ON DELETE CASCADE;
+
+
+--
+-- Name: strategic_execution strategic_execution_requested_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_execution
+    ADD CONSTRAINT strategic_execution_requested_by_user_id_fkey FOREIGN KEY (requested_by_user_id) REFERENCES public."user"(id_user) ON DELETE SET NULL;
+
+
+--
+-- Name: strategic_goal strategic_goal_created_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_goal
+    ADD CONSTRAINT strategic_goal_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES public."user"(id_user) ON DELETE SET NULL;
+
+
+--
+-- Name: strategic_goal_extension strategic_goal_extension_changed_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_goal_extension
+    ADD CONSTRAINT strategic_goal_extension_changed_by_user_id_fkey FOREIGN KEY (changed_by_user_id) REFERENCES public."user"(id_user) ON DELETE SET NULL;
+
+
+--
+-- Name: strategic_goal_extension strategic_goal_extension_id_strategic_goal_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_goal_extension
+    ADD CONSTRAINT strategic_goal_extension_id_strategic_goal_fkey FOREIGN KEY (id_strategic_goal) REFERENCES public.strategic_goal(id_strategic_goal) ON DELETE CASCADE;
+
+
+--
+-- Name: strategic_goal strategic_goal_id_account_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_goal
+    ADD CONSTRAINT strategic_goal_id_account_fkey FOREIGN KEY (id_account) REFERENCES public.accounts(id_account) ON DELETE CASCADE;
+
+
+--
+-- Name: strategic_goal strategic_goal_id_customer_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_goal
+    ADD CONSTRAINT strategic_goal_id_customer_fkey FOREIGN KEY (id_customer) REFERENCES public.customer(id_customer) ON DELETE CASCADE;
+
+
+--
+-- Name: strategic_goal strategic_goal_id_decision_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_goal
+    ADD CONSTRAINT strategic_goal_id_decision_fkey FOREIGN KEY (id_decision) REFERENCES public.strategic_decision(id_decision) ON DELETE RESTRICT;
+
+
+--
+-- Name: strategic_goal strategic_goal_updated_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_goal
+    ADD CONSTRAINT strategic_goal_updated_by_user_id_fkey FOREIGN KEY (updated_by_user_id) REFERENCES public."user"(id_user) ON DELETE SET NULL;
+
+
+--
+-- Name: strategic_stage_output strategic_stage_output_id_execution_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.strategic_stage_output
+    ADD CONSTRAINT strategic_stage_output_id_execution_fkey FOREIGN KEY (id_execution) REFERENCES public.strategic_execution(id_execution) ON DELETE CASCADE;
+
+
+--
 -- Name: subscription_invoices subscription_invoices_id_user_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1920,4 +2736,5 @@ ALTER TABLE ONLY public.user_keys
 -- PostgreSQL database dump complete
 --
 
+\unrestrict DhADReEVlUeby2XHztDdL69mL8mI9DGtim8QyS5J8sYWorxHftSlWJ5Uaqgnps9
 

@@ -2,7 +2,7 @@
 const axios = require('axios');
 const querystring = require('querystring');
 const { pool } = require('../config/db');
-const { customerBelongsToAccount } = require('../middleware/tenantGuard');
+const { encodeOAuthState, decodeOAuthState, getCallbackCustomerContext, oauthReturnUrl } = require('../services/oauthActivation');
 const { getValidLinkedInAccessToken, liHeaders } = require('../helpers/linkedinHelpers');
 const { processCustomerMetricsPlatform } = require('../usecases/processCustomerMetricsUseCase');
 const { oauthConfig } = require('../config/oauth');
@@ -15,18 +15,12 @@ const FRONTEND_URL = (process.env.FRONTEND_BASE_URL || 'https://www.hokoainalyti
 
 // 1) Início do OAuth
 exports.startOAuth = (req, res) => {
-    console.log("startOAuth")
     const { id_customer } = req.query;
     if (!id_customer) return res.status(400).send('id_customer é obrigatório');
 
     const scopes = ['r_organization_social', 'rw_organization_admin', 'r_basicprofile'];
 
-    const state = Buffer.from(
-        JSON.stringify({
-            id_user: req.user.id,
-            id_customer
-        })
-    ).toString('base64');
+    const state = encodeOAuthState({ id_user: req.user.id, id_customer }, 'linkedin');
 
     const authUrl = `https://www.linkedin.com/oauth/v2/authorization?` + querystring.stringify({
         response_type: 'code',
@@ -43,16 +37,13 @@ exports.startOAuth = (req, res) => {
 exports.handleOAuthCallback = async (req, res) => {
     const { code, state, error, error_description } = req.query;
     if (error) return res.redirect(`${FRONTEND_URL}/clientes?li_error=${encodeURIComponent(error_description || error)}`);
-    const payload = JSON.parse(
-        Buffer.from(state, 'base64').toString('utf8')
-    );
-    const { id_user, id_customer } = payload;
-
-    // Tenant Guard (callback não tem cookie): valida se customer pertence à account do id_user
-    const uRes = await pool.query('SELECT id_account FROM "user" WHERE id_user = $1 LIMIT 1', [Number(id_user)]);
-    if (!uRes.rows.length) return res.status(400).send('Usuário inválido.');
-    const okTenant = await customerBelongsToAccount(id_customer, uRes.rows[0].id_account);
-    if (!okTenant) return res.status(404).send('Recurso não encontrado.');
+    let payload;
+    try { payload = decodeOAuthState(state, 'linkedin'); }
+    catch (_) { return res.status(400).send('State inválido.'); }
+    const { id_user, id_customer, signed } = payload;
+    if (!id_user || !id_customer) return res.status(400).send('State incompleto.');
+    const context = await getCallbackCustomerContext(id_user, id_customer, signed);
+    if (!context) return res.status(404).send('Recurso não encontrado.');
 
     try {
         const tokenRes = await axios.post(
@@ -109,7 +100,7 @@ exports.handleOAuthCallback = async (req, res) => {
             ]
         );
 
-        return res.redirect(`${FRONTEND_URL}/clientes?open=${encodeURIComponent(id_customer)}`);
+        return res.redirect(oauthReturnUrl(FRONTEND_URL, id_customer, context.status));
     } catch (err) {
         return res.status(500).send('Erro ao autenticar com o LinkedIn');
     }

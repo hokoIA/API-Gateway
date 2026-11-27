@@ -1,6 +1,7 @@
 // Arquivo: controllers/customerController.js
 const { pool } = require('../config/db');
 const { createActivatingCustomer, getActivationByCustomerId, deleteCustomer, deactivateCustomer, getCustomerByIdCustomer, getCustomersByUserId, getCustomersListByUserId, removeCustomerPlatformAuth, updateCustomer, checkCustomerBelongsToUser } = require('../repositories/customerRepository');
+const { deleteActivatingCustomer } = require('../services/activationCleanupService');
 const { refreshKeysForCustomer, getGoogleAnalyticsKeys, getLinkedinKeys, clearCacheForUser } = require('../helpers/keyHelper');
 const metricsOrchestrator = require('../usecases/processCustomerMetricsUseCase');
 const { syncExtraClientsForUser } = require('../services/stripeService');
@@ -40,6 +41,10 @@ const addCustomer = async (req, res) => {
 
     if (!String(name ?? '').trim() || !String(email ?? '').trim()) {
       return res.status(400).json({ success: false, message: 'Nome e email são obrigatórios.' });
+    }
+    if (String(name).trim().length > 255 || String(email).trim().length > 255 ||
+        String(company ?? '').trim().length > 50 || String(phone ?? '').trim().length > 15) {
+      return res.status(400).json({ success: false, message: 'Um dos campos excede o tamanho permitido.' });
     }
 
 
@@ -102,6 +107,27 @@ const deleteCustomerById = async (req, res) => {
       success: false,
       message: error.message || 'Erro ao desativar cliente'
     });
+  }
+};
+
+const deleteActivatingCustomerById = async (req, res) => {
+  try {
+    const result = await deleteActivatingCustomer({
+      idCustomer: req.params.id_customer,
+      idAccount: req.user.id_account
+    });
+    clearCacheForUser(req.user.id);
+    return res.status(200).json({
+      success: true,
+      message: 'Cliente em Ativação excluído definitivamente.',
+      customer: result
+    });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ success: false, message: error.message });
+    }
+    console.error('Erro ao excluir cliente em Ativação:', error.code || error.message);
+    return res.status(500).json({ success: false, message: 'Não foi possível excluir o cliente em Ativação.' });
   }
 };
 
@@ -253,11 +279,15 @@ const updateCustomerById = async (req, res) => {
     const { name, email, company, phone } = req.body;
 
     // Validar se os campos obrigatórios foram enviados
-    if (!name || !email) {
+    if (!String(name ?? '').trim() || !String(email ?? '').trim()) {
       return res.status(400).json({
         success: false,
         message: 'Nome e email são obrigatórios'
       });
+    }
+    if (String(name).trim().length > 255 || String(email).trim().length > 255 ||
+        String(company ?? '').trim().length > 50 || String(phone ?? '').trim().length > 15) {
+      return res.status(400).json({ success: false, message: 'Um dos campos excede o tamanho permitido.' });
     }
 
     // Você precisará criar esta função no repository
@@ -277,4 +307,4 @@ const updateCustomerById = async (req, res) => {
   }
 };
 
-module.exports = { addCustomer, deleteCustomerById, getCustomerById, getCustomerActivation, getCustomersByUser, getCustomersList, refreshCustomerKeys, removePlatformCustomerById, updateCustomerById };
+module.exports = { addCustomer, deleteActivatingCustomerById, deleteCustomerById, getCustomerById, getCustomerActivation, getCustomersByUser, getCustomersList, refreshCustomerKeys, removePlatformCustomerById, updateCustomerById };

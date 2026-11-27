@@ -9,7 +9,7 @@ router.get(
   '/auth',
   authenticateToken,
   requirePermission('platforms:connect'),
-  requireCustomerInAccount(),
+  requireCustomerInAccount({ allowActivating: true }),
   googleAdsController.startOAuth
 );
 router.get('/auth/callback', googleAdsController.handleOAuthCallback);
@@ -17,20 +17,20 @@ router.get(
   '/accounts',
   authenticateToken,
   requirePermission('platforms:connect'),
-  requireCustomerInAccount(),
+  requireCustomerInAccount({ allowActivating: true }),
   googleAdsController.getAccounts
 );
 router.post(
   '/connect',
   authenticateToken,
   requirePermission('platforms:connect'),
-  requireCustomerInAccount(),
+  requireCustomerInAccount({ allowActivating: true }),
   googleAdsController.connectAccount
 );
 router.get(
   '/status',
   authenticateToken,
-  requireCustomerInAccount(),
+  requireCustomerInAccount({ allowActivating: true }),
   googleAdsController.checkStatus
 );
 router.post(

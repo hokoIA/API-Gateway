@@ -22,8 +22,15 @@ const linkedinRoutes = require('./routes/linkedinRoutes');
 const metaRoutes = require('./routes/metaRoutes');
 const youtubeRoutes = require('./routes/youtubeRoutes');
 const rbacRoutes = require('./routes/rbacRoutes');
+const strategicExecutionRoutes = require('./routes/strategicExecutionRoutes');
+const strategicGoalRoutes = require('./routes/strategicGoalRoutes');
+const agencyAttentionRoutes = require('./routes/agencyAttentionRoutes');
 const teamRoutes = require('./routes/teamRoutes');
 const { getCorsAllowedOrigins } = require('./config/security');
+const { startActivationEvaluationRecovery } = require('./services/activationEvaluationRecovery');
+const { startActivationMaterialRecovery } = require('./services/activationMaterialRecovery');
+const { startStrategicExecutionWorker } = require('./services/strategicExecutionWorker');
+const { startStrategicDirectionPublicationWorker } = require('./services/strategicDirectionPublicationWorker');
 
 const app = express();
 const allowedOrigins = getCorsAllowedOrigins();
@@ -41,7 +48,7 @@ app.use(cors({
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization']
+  allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key']
 }));
 
 app.post('/webhooks/stripe', express.raw({ type: 'application/json' }), handleStripeWebhook);
@@ -64,6 +71,9 @@ app.use('/api/linkedin', linkedinRoutes);
 app.use('/api/meta', metaRoutes);
 app.use('/api/youtube', youtubeRoutes);
 app.use('/api/rbac', rbacRoutes);
+app.use('/api/v2/customers/:id_customer/strategic-executions', strategicExecutionRoutes);
+app.use('/api/v2/customers/:id_customer/strategic-goals', strategicGoalRoutes);
+app.use('/api/v2/agency/attention', agencyAttentionRoutes);
 app.use('/api/team', teamRoutes);
 app.use('/customer', customerRoutes);
 
@@ -84,6 +94,10 @@ app.use((req, res) => {
 app.listen(port, async () => {
   console.log(`Servidor rodando em http://localhost:${port}`);
   await testConnection();
+  startActivationMaterialRecovery();
+  startActivationEvaluationRecovery();
+  startStrategicExecutionWorker();
+  startStrategicDirectionPublicationWorker();
 });
 
 module.exports = app;

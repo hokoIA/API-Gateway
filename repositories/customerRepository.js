@@ -17,7 +17,7 @@ async function getAccountIdByUserId(id_user) {
 
 // IMPORTANTE: agora o "dono" é a ACCOUNT, não um user específico.
 // Mantemos o nome da função para não quebrar controllers existentes.
-const checkCustomerBelongsToUser = async (id_customer, id_user) => {
+const checkCustomerBelongsToUser = async (id_customer, id_user, allowActivating = false) => {
   const id_account = await getAccountIdByUserId(id_user);
   if (!id_account) return false;
 
@@ -26,10 +26,11 @@ const checkCustomerBelongsToUser = async (id_customer, id_user) => {
       SELECT 1
       FROM customer c
       JOIN "user" u ON u.id_user = c.id_user
-      WHERE c.id_customer = $1 AND u.id_account = $2 AND c.status <> 'activating'
+      WHERE c.id_customer = $1 AND u.id_account = $2
+        AND ($3::boolean OR c.status <> 'activating')
       LIMIT 1
     `,
-    [Number(id_customer), Number(id_account)]
+    [Number(id_customer), Number(id_account), allowActivating]
   );
   return result.rows.length > 0;
 };
