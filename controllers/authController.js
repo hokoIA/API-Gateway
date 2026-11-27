@@ -156,7 +156,8 @@ const registerUser = async (req, res) => {
         'page:chat:view',
         'customers:manage',
         'analyses:run',
-        'platforms:connect'
+        'platforms:connect',
+        'strategic:direction:read'
       )
       ON CONFLICT DO NOTHING
       `,

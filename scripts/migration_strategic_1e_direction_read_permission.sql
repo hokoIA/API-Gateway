@@ -1,5 +1,7 @@
 -- Inteligência Estratégica 1E: separa leitura das saídas privadas da leitura
 -- da direção aprovada usada pela operação.
+-- Aplicada em 2026-11-27 no banco configurado do Gateway; permissão concedida
+-- aos papéis Admin e Equipe existentes. schema.sql regenerado do catálogo real.
 BEGIN;
 
 INSERT INTO public.permissions (code, description, group_name)
