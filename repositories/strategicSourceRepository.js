@@ -6,6 +6,16 @@ async function getStrategicSourceManifest({ idAccount, idCustomer }, query = poo
   const result = await query(
     `SELECT c.id_customer, c.name, c.company,
             COALESCE((
+              SELECT jsonb_agg(member.id_user ORDER BY member.id_user)
+              FROM (
+                SELECT owner.id_user::bigint AS id_user
+                UNION
+                SELECT tm.id_user
+                FROM public.team_members tm
+                WHERE tm.id_account = $1
+              ) member
+            ), '[]'::jsonb) AS legacy_agency_ids,
+            COALESCE((
               SELECT jsonb_agg(jsonb_build_object(
                 'id_material', am.id_material,
                 'document_id', am.document_id,
@@ -69,6 +79,7 @@ async function getStrategicSourceManifest({ idAccount, idCustomer }, query = poo
   if (!row) return null;
   return {
     customer: { id_customer: row.id_customer, name: row.name, company: row.company },
+    legacy_agency_ids: row.legacy_agency_ids,
     materials: row.materials,
     current_goals: row.current_goals,
     current_strategic_goals: row.current_strategic_goals,

@@ -1,4 +1,6 @@
 const { getStrategicSourceManifest } = require('../repositories/strategicSourceRepository');
+const { getStrategicMetricSources } = require('../repositories/strategicMetricsSourceRepository');
+const { getStrategicLegacyDocuments } = require('./strategicLegacySourceClient');
 const { getStrategicMaterialChunks } = require('./strategicMaterialSourceClient');
 
 function sourceError(code) {
@@ -11,11 +13,17 @@ async function collectStrategicSources(
   { idAccount, idCustomer, idExecution },
   {
     getManifest = getStrategicSourceManifest,
-    getMaterialChunks = getStrategicMaterialChunks
+    getMaterialChunks = getStrategicMaterialChunks,
+    getMetricSources = getStrategicMetricSources,
+    getLegacyDocuments = getStrategicLegacyDocuments
   } = {}
 ) {
   const manifest = await getManifest({ idAccount, idCustomer });
   if (!manifest) throw sourceError('strategic_customer_not_found');
+  const [metricSources, legacyDocuments] = await Promise.all([
+    getMetricSources({ idAccount, idCustomer }),
+    getLegacyDocuments({ idAccount, idCustomer })
+  ]);
   const currentStrategicGoals = Array.isArray(manifest.current_strategic_goals)
     ? manifest.current_strategic_goals
     : [];
@@ -88,7 +96,47 @@ async function collectStrategicSources(
     });
   }
 
-  const sources = [...materialSources, ...relationalSources].filter((source) => source.items.length > 0);
+  const platformMetricSources = metricSources.map((metricSource) => ({
+    idObservation: `${idExecution}:metrics:${metricSource.platform}`,
+    source: {
+      id_fonte: `metrics:${metricSource.platform}`,
+      nome: metricSource.name,
+      tipo: 'platform_metrics',
+      periodo: metricSource.period_start && metricSource.period_end
+        ? `${metricSource.period_start}/${metricSource.period_end}`
+        : null
+    },
+    items: metricSource.items
+  }));
+
+  const legacyDocumentSources = legacyDocuments.map((document) => ({
+    idObservation: `${idExecution}:legacy-document:${document.agency_id}:${document.id}`,
+    source: {
+      id_fonte: `legacy-document:${document.agency_id}:${document.id}`,
+      nome: document.doc_type || document.main_category || 'Documento da Base de Contexto',
+      tipo: 'legacy_context_document',
+      periodo: document.created_at || null
+    },
+    items: [{
+      referencia: `legacy-document:${document.agency_id}:${document.id}`,
+      conteudo: {
+        text: document.text,
+        doc_type: document.doc_type || null,
+        source: document.source || null,
+        author: document.author || null,
+        main_category: document.main_category || null,
+        subcategory: document.subcategory || null
+      }
+    }]
+  }));
+
+  const sources = [
+    ...materialSources,
+    ...legacyDocumentSources,
+    ...relationalSources,
+    ...platformMetricSources
+  ]
+    .filter((source) => source.items.length > 0);
   if (sources.length === 0) throw sourceError('strategic_sources_empty');
   return {
     sources,
@@ -96,7 +144,13 @@ async function collectStrategicSources(
       customer: manifest.customer,
       current_goals: manifest.current_goals,
       current_strategic_goals: currentStrategicGoals,
-      integration_availability: manifest.integrations
+      integration_availability: manifest.integrations,
+      metric_availability: metricSources.map((source) => ({
+        platform: source.platform,
+        period_start: source.period_start,
+        period_end: source.period_end
+      })),
+      legacy_document_count: legacyDocuments.length
     }
   };
 }
