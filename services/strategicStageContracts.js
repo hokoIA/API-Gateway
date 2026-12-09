@@ -60,7 +60,7 @@ function parseInterpretationResult(result, input) {
   return {
     content: {
       tipo_resultado: 'interpretacoes',
-      interpretacoes,
+      interpretacoes: interpretations,
       evidencias: result.evidencias,
       gerado_em: result.gerado_em ?? null
     },
