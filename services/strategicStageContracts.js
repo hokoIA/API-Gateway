@@ -122,7 +122,7 @@ function parseDecisionResult(result, input) {
   return {
     content: {
       tipo_resultado: 'decisoes',
-      decisoes,
+      decisoes: decisions,
       gerado_em: result.gerado_em ?? null
     },
     evidence: decisions.flatMap((item) => item.evidencias).filter((value, index, all) => (
