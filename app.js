@@ -24,6 +24,9 @@ const youtubeRoutes = require('./routes/youtubeRoutes');
 const rbacRoutes = require('./routes/rbacRoutes');
 const strategicExecutionRoutes = require('./routes/strategicExecutionRoutes');
 const strategicGoalRoutes = require('./routes/strategicGoalRoutes');
+const operationalCycleRoutes = require('./routes/operationalCycleRoutes');
+const operationalExecutionRoutes = require('./routes/operationalExecutionRoutes');
+const operationalInternalRoutes = require('./routes/operationalInternalRoutes');
 const agencyAttentionRoutes = require('./routes/agencyAttentionRoutes');
 const teamRoutes = require('./routes/teamRoutes');
 const { getCorsAllowedOrigins } = require('./config/security');
@@ -31,6 +34,7 @@ const { startActivationEvaluationRecovery } = require('./services/activationEval
 const { startActivationMaterialRecovery } = require('./services/activationMaterialRecovery');
 const { startStrategicExecutionWorker } = require('./services/strategicExecutionWorker');
 const { startStrategicDirectionPublicationWorker } = require('./services/strategicDirectionPublicationWorker');
+const { startOperationalExecutionWorker } = require('./services/operationalExecutionWorker');
 
 const app = express();
 const allowedOrigins = getCorsAllowedOrigins();
@@ -73,7 +77,10 @@ app.use('/api/youtube', youtubeRoutes);
 app.use('/api/rbac', rbacRoutes);
 app.use('/api/v2/customers/:id_customer/strategic-executions', strategicExecutionRoutes);
 app.use('/api/v2/customers/:id_customer/strategic-goals', strategicGoalRoutes);
+app.use('/api/v2/customers/:id_customer/operational-cycles', operationalCycleRoutes);
+app.use('/api/v2/customers/:id_customer/operational-executions', operationalExecutionRoutes);
 app.use('/api/v2/agency/attention', agencyAttentionRoutes);
+app.use('/internal/v2/operational-cycles', operationalInternalRoutes);
 app.use('/api/team', teamRoutes);
 app.use('/customer', customerRoutes);
 
@@ -98,6 +105,7 @@ app.listen(port, async () => {
   startActivationEvaluationRecovery();
   startStrategicExecutionWorker();
   startStrategicDirectionPublicationWorker();
+  startOperationalExecutionWorker();
 });
 
 module.exports = app;

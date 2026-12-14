@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict NyFYDxRU0AfOOXO9ComVWkeJwKAQrwInCHts0cUUT8q5wvUg7uilkLdRlaFVkgE
+\restrict ZBIqRtkdNu7pZwYuMQNs8242WStuyAeQQ2IA7s3CYXHnHNd7Vuns9vkH2dup5PH
 
 -- Dumped from database version 16.13
 -- Dumped by pg_dump version 17.11
@@ -699,6 +699,112 @@ CREATE TABLE public.oauth_states (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     expires_at timestamp with time zone NOT NULL,
     consumed_at timestamp with time zone
+);
+
+
+--
+-- Name: operational_cycle; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.operational_cycle (
+    id_cycle uuid DEFAULT gen_random_uuid() NOT NULL,
+    id_account bigint NOT NULL,
+    id_customer integer NOT NULL,
+    competence_month date NOT NULL,
+    status text DEFAULT 'active'::text NOT NULL,
+    started_by_user_id integer,
+    started_at timestamp with time zone DEFAULT now() NOT NULL,
+    closing_started_at timestamp with time zone,
+    closed_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT operational_cycle_check CHECK ((((status = 'active'::text) AND (closed_at IS NULL)) OR ((status = 'closing'::text) AND (closing_started_at IS NOT NULL) AND (closed_at IS NULL)) OR ((status = 'closed'::text) AND (closing_started_at IS NOT NULL) AND (closed_at IS NOT NULL)))),
+    CONSTRAINT operational_cycle_competence_month_check CHECK ((competence_month = (date_trunc('month'::text, (competence_month)::timestamp with time zone))::date)),
+    CONSTRAINT operational_cycle_status_check CHECK ((status = ANY (ARRAY['active'::text, 'closing'::text, 'closed'::text])))
+);
+
+
+--
+-- Name: operational_decision; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.operational_decision (
+    id_decision uuid DEFAULT gen_random_uuid() NOT NULL,
+    id_account bigint NOT NULL,
+    id_customer integer NOT NULL,
+    id_cycle uuid NOT NULL,
+    id_execution uuid NOT NULL,
+    id_output uuid NOT NULL,
+    source_decision_key text NOT NULL,
+    title text NOT NULL,
+    decision_text text NOT NULL,
+    rationale text NOT NULL,
+    expected_impact text NOT NULL,
+    risks jsonb DEFAULT '[]'::jsonb NOT NULL,
+    confidence text NOT NULL,
+    original_payload jsonb NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    decided_by_user_id integer,
+    decided_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT operational_decision_check CHECK ((((status = 'pending'::text) AND (decided_at IS NULL)) OR ((status = 'accepted'::text) AND (decided_at IS NOT NULL)) OR (status = 'expired'::text))),
+    CONSTRAINT operational_decision_risks_check CHECK ((jsonb_typeof(risks) = 'array'::text)),
+    CONSTRAINT operational_decision_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'accepted'::text, 'expired'::text])))
+);
+
+
+--
+-- Name: operational_execution; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.operational_execution (
+    id_execution uuid DEFAULT gen_random_uuid() NOT NULL,
+    id_cycle uuid NOT NULL,
+    id_account bigint NOT NULL,
+    id_customer integer NOT NULL,
+    operational_date date NOT NULL,
+    trigger_reason text DEFAULT 'scheduled'::text NOT NULL,
+    status text DEFAULT 'queued'::text NOT NULL,
+    contract_version integer DEFAULT 1 NOT NULL,
+    error_code text,
+    attempt_count integer DEFAULT 0 NOT NULL,
+    next_attempt_at timestamp with time zone DEFAULT now() NOT NULL,
+    lease_token uuid,
+    lease_expires_at timestamp with time zone,
+    requested_at timestamp with time zone DEFAULT now() NOT NULL,
+    started_at timestamp with time zone,
+    completed_at timestamp with time zone,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT operational_execution_attempt_count_check CHECK ((attempt_count >= 0)),
+    CONSTRAINT operational_execution_check CHECK ((((lease_token IS NULL) AND (lease_expires_at IS NULL)) OR ((lease_token IS NOT NULL) AND (lease_expires_at IS NOT NULL)))),
+    CONSTRAINT operational_execution_contract_version_check CHECK ((contract_version > 0)),
+    CONSTRAINT operational_execution_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'completed'::text, 'failed'::text]))),
+    CONSTRAINT operational_execution_trigger_reason_check CHECK ((trigger_reason = ANY (ARRAY['scheduled'::text, 'initial'::text])))
+);
+
+
+--
+-- Name: operational_stage_output; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.operational_stage_output (
+    id_output uuid DEFAULT gen_random_uuid() NOT NULL,
+    id_execution uuid NOT NULL,
+    stage text NOT NULL,
+    status text DEFAULT 'queued'::text NOT NULL,
+    content jsonb,
+    evidence jsonb DEFAULT '[]'::jsonb NOT NULL,
+    error_code text,
+    contract_version integer DEFAULT 1 NOT NULL,
+    started_at timestamp with time zone,
+    completed_at timestamp with time zone,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT operational_stage_output_check CHECK (((status <> 'completed'::text) OR (content IS NOT NULL))),
+    CONSTRAINT operational_stage_output_contract_version_check CHECK ((contract_version > 0)),
+    CONSTRAINT operational_stage_output_evidence_check CHECK ((jsonb_typeof(evidence) = 'array'::text)),
+    CONSTRAINT operational_stage_output_stage_check CHECK ((stage = ANY (ARRAY['observe'::text, 'interpret'::text, 'decide'::text]))),
+    CONSTRAINT operational_stage_output_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'completed'::text, 'failed'::text])))
 );
 
 
@@ -1642,6 +1748,70 @@ ALTER TABLE ONLY public.oauth_states
 
 
 --
+-- Name: operational_cycle operational_cycle_id_account_id_customer_competence_month_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operational_cycle
+    ADD CONSTRAINT operational_cycle_id_account_id_customer_competence_month_key UNIQUE (id_account, id_customer, competence_month);
+
+
+--
+-- Name: operational_cycle operational_cycle_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operational_cycle
+    ADD CONSTRAINT operational_cycle_pkey PRIMARY KEY (id_cycle);
+
+
+--
+-- Name: operational_decision operational_decision_id_execution_source_decision_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operational_decision
+    ADD CONSTRAINT operational_decision_id_execution_source_decision_key_key UNIQUE (id_execution, source_decision_key);
+
+
+--
+-- Name: operational_decision operational_decision_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operational_decision
+    ADD CONSTRAINT operational_decision_pkey PRIMARY KEY (id_decision);
+
+
+--
+-- Name: operational_execution operational_execution_id_cycle_operational_date_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operational_execution
+    ADD CONSTRAINT operational_execution_id_cycle_operational_date_key UNIQUE (id_cycle, operational_date);
+
+
+--
+-- Name: operational_execution operational_execution_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operational_execution
+    ADD CONSTRAINT operational_execution_pkey PRIMARY KEY (id_execution);
+
+
+--
+-- Name: operational_stage_output operational_stage_output_id_execution_stage_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operational_stage_output
+    ADD CONSTRAINT operational_stage_output_id_execution_stage_key UNIQUE (id_execution, stage);
+
+
+--
+-- Name: operational_stage_output operational_stage_output_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operational_stage_output
+    ADD CONSTRAINT operational_stage_output_pkey PRIMARY KEY (id_output);
+
+
+--
 -- Name: password_reset_tokens password_reset_tokens_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2018,6 +2188,34 @@ CREATE INDEX idx_oauth_states_customer_platform ON public.oauth_states USING btr
 
 
 --
+-- Name: idx_operational_cycle_customer_month; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_operational_cycle_customer_month ON public.operational_cycle USING btree (id_account, id_customer, competence_month DESC);
+
+
+--
+-- Name: idx_operational_decision_pending_customer; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_operational_decision_pending_customer ON public.operational_decision USING btree (id_account, id_customer, created_at DESC) WHERE (status = 'pending'::text);
+
+
+--
+-- Name: idx_operational_execution_customer_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_operational_execution_customer_date ON public.operational_execution USING btree (id_account, id_customer, operational_date DESC);
+
+
+--
+-- Name: idx_operational_execution_dispatch; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_operational_execution_dispatch ON public.operational_execution USING btree (status, next_attempt_at, requested_at) WHERE (status = ANY (ARRAY['queued'::text, 'running'::text]));
+
+
+--
 -- Name: idx_roles_account; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2120,6 +2318,13 @@ CREATE UNIQUE INDEX uq_activation_evaluation_in_progress ON public.activation_ev
 --
 
 CREATE UNIQUE INDEX uq_activation_requirement_current ON public.activation_requirement_revision USING btree (is_current) WHERE is_current;
+
+
+--
+-- Name: uq_operational_cycle_one_active_customer; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_operational_cycle_one_active_customer ON public.operational_cycle USING btree (id_account, id_customer) WHERE (status = 'active'::text);
 
 
 --
@@ -2557,6 +2762,110 @@ ALTER TABLE ONLY public.oauth_states
 
 
 --
+-- Name: operational_cycle operational_cycle_id_account_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operational_cycle
+    ADD CONSTRAINT operational_cycle_id_account_fkey FOREIGN KEY (id_account) REFERENCES public.accounts(id_account) ON DELETE CASCADE;
+
+
+--
+-- Name: operational_cycle operational_cycle_id_customer_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operational_cycle
+    ADD CONSTRAINT operational_cycle_id_customer_fkey FOREIGN KEY (id_customer) REFERENCES public.customer(id_customer) ON DELETE CASCADE;
+
+
+--
+-- Name: operational_cycle operational_cycle_started_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operational_cycle
+    ADD CONSTRAINT operational_cycle_started_by_user_id_fkey FOREIGN KEY (started_by_user_id) REFERENCES public."user"(id_user) ON DELETE SET NULL;
+
+
+--
+-- Name: operational_decision operational_decision_decided_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operational_decision
+    ADD CONSTRAINT operational_decision_decided_by_user_id_fkey FOREIGN KEY (decided_by_user_id) REFERENCES public."user"(id_user) ON DELETE SET NULL;
+
+
+--
+-- Name: operational_decision operational_decision_id_account_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operational_decision
+    ADD CONSTRAINT operational_decision_id_account_fkey FOREIGN KEY (id_account) REFERENCES public.accounts(id_account) ON DELETE CASCADE;
+
+
+--
+-- Name: operational_decision operational_decision_id_customer_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operational_decision
+    ADD CONSTRAINT operational_decision_id_customer_fkey FOREIGN KEY (id_customer) REFERENCES public.customer(id_customer) ON DELETE CASCADE;
+
+
+--
+-- Name: operational_decision operational_decision_id_cycle_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operational_decision
+    ADD CONSTRAINT operational_decision_id_cycle_fkey FOREIGN KEY (id_cycle) REFERENCES public.operational_cycle(id_cycle) ON DELETE CASCADE;
+
+
+--
+-- Name: operational_decision operational_decision_id_execution_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operational_decision
+    ADD CONSTRAINT operational_decision_id_execution_fkey FOREIGN KEY (id_execution) REFERENCES public.operational_execution(id_execution) ON DELETE CASCADE;
+
+
+--
+-- Name: operational_decision operational_decision_id_output_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operational_decision
+    ADD CONSTRAINT operational_decision_id_output_fkey FOREIGN KEY (id_output) REFERENCES public.operational_stage_output(id_output) ON DELETE CASCADE;
+
+
+--
+-- Name: operational_execution operational_execution_id_account_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operational_execution
+    ADD CONSTRAINT operational_execution_id_account_fkey FOREIGN KEY (id_account) REFERENCES public.accounts(id_account) ON DELETE CASCADE;
+
+
+--
+-- Name: operational_execution operational_execution_id_customer_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operational_execution
+    ADD CONSTRAINT operational_execution_id_customer_fkey FOREIGN KEY (id_customer) REFERENCES public.customer(id_customer) ON DELETE CASCADE;
+
+
+--
+-- Name: operational_execution operational_execution_id_cycle_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operational_execution
+    ADD CONSTRAINT operational_execution_id_cycle_fkey FOREIGN KEY (id_cycle) REFERENCES public.operational_cycle(id_cycle) ON DELETE CASCADE;
+
+
+--
+-- Name: operational_stage_output operational_stage_output_id_execution_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operational_stage_output
+    ADD CONSTRAINT operational_stage_output_id_execution_fkey FOREIGN KEY (id_execution) REFERENCES public.operational_execution(id_execution) ON DELETE CASCADE;
+
+
+--
 -- Name: strategic_decision strategic_decision_deliberated_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2736,5 +3045,5 @@ ALTER TABLE ONLY public.user_keys
 -- PostgreSQL database dump complete
 --
 
-\unrestrict NyFYDxRU0AfOOXO9ComVWkeJwKAQrwInCHts0cUUT8q5wvUg7uilkLdRlaFVkgE
+\unrestrict ZBIqRtkdNu7pZwYuMQNs8242WStuyAeQQ2IA7s3CYXHnHNd7Vuns9vkH2dup5PH
 

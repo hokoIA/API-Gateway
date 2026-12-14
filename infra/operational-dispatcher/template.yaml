@@ -1,0 +1,64 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Despachante diario enxuto do Ciclo Operacional ho.ko.
+
+Parameters:
+  GatewayBaseUrl:
+    Type: String
+    Description: URL HTTPS publica do Gateway, sem barra final.
+  InternalSecretArn:
+    Type: String
+    Description: ARN do segredo com shared_secret usado pelo Gateway.
+  ScheduleState:
+    Type: String
+    Default: DISABLED
+    AllowedValues: [ENABLED, DISABLED]
+
+Resources:
+  OperationalDispatcherDlq:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+
+  OperationalDispatcherFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: hoko-operational-cycle-dispatcher
+      Runtime: python3.13
+      Handler: handler.handler
+      CodeUri: .
+      Architectures: [arm64]
+      MemorySize: 128
+      Timeout: 30
+      Tracing: Active
+      Environment:
+        Variables:
+          GATEWAY_BASE_URL: !Ref GatewayBaseUrl
+          INTERNAL_SECRET_ARN: !Ref InternalSecretArn
+      Policies:
+        - AWSSecretsManagerGetSecretValuePolicy:
+            SecretArn: !Ref InternalSecretArn
+      Events:
+        DailyOperationalDispatch:
+          Type: ScheduleV2
+          Properties:
+            Name: hoko-operational-cycle-daily
+            Description: Despacha uma execucao por cliente elegivel as 00:15 de Sao Paulo.
+            ScheduleExpression: cron(15 0 * * ? *)
+            ScheduleExpressionTimezone: America/Sao_Paulo
+            State: !Ref ScheduleState
+            FlexibleTimeWindow:
+              Mode: 'OFF'
+            RetryPolicy:
+              MaximumEventAgeInSeconds: 3600
+              MaximumRetryAttempts: 2
+            DeadLetterConfig:
+              Arn: !GetAtt OperationalDispatcherDlq.Arn
+
+Outputs:
+  DispatcherFunctionArn:
+    Value: !GetAtt OperationalDispatcherFunction.Arn
+  DeadLetterQueueUrl:
+    Value: !Ref OperationalDispatcherDlq
+
