@@ -35,6 +35,7 @@ const { startActivationMaterialRecovery } = require('./services/activationMateri
 const { startStrategicExecutionWorker } = require('./services/strategicExecutionWorker');
 const { startStrategicDirectionPublicationWorker } = require('./services/strategicDirectionPublicationWorker');
 const { startOperationalExecutionWorker } = require('./services/operationalExecutionWorker');
+const { startOperationalLearningWorker } = require('./services/operationalLearningWorker');
 
 const app = express();
 const allowedOrigins = getCorsAllowedOrigins();
@@ -106,6 +107,7 @@ app.listen(port, async () => {
   startStrategicExecutionWorker();
   startStrategicDirectionPublicationWorker();
   startOperationalExecutionWorker();
+  startOperationalLearningWorker();
 });
 
 module.exports = app;

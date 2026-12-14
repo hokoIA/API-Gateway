@@ -143,6 +143,12 @@ async function completeExecution({ idExecution, leaseToken }) {
          WHERE id_cycle = $1 AND status IN ('pending', 'accepted')`,
         [completed.id_cycle]
       );
+      await client.query(
+        `INSERT INTO public.operational_learning (id_account, id_customer, id_cycle)
+         SELECT id_account, id_customer, id_cycle FROM public.operational_cycle WHERE id_cycle = $1
+         ON CONFLICT (id_cycle) DO NOTHING`,
+        [completed.id_cycle]
+      );
     }
     await client.query('COMMIT');
     return true;

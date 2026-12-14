@@ -2,15 +2,14 @@
 -- PostgreSQL database dump
 --
 
-\restrict ZBIqRtkdNu7pZwYuMQNs8242WStuyAeQQ2IA7s3CYXHnHNd7Vuns9vkH2dup5PH
+\restrict XDcraDzfFtomnv9rZrLOZvo7HBdI2aNlddMvdkXc6ZkRJoAHnT0RxKcbOjb5heC
 
 -- Dumped from database version 16.13
--- Dumped by pg_dump version 17.11
+-- Dumped by pg_dump version 16.16
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
 SET idle_in_transaction_session_timeout = 0;
-SET transaction_timeout = 0;
 SET client_encoding = 'UTF8';
 SET standard_conforming_strings = on;
 SELECT pg_catalog.set_config('search_path', '', false);
@@ -781,6 +780,39 @@ CREATE TABLE public.operational_execution (
     CONSTRAINT operational_execution_contract_version_check CHECK ((contract_version > 0)),
     CONSTRAINT operational_execution_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'completed'::text, 'failed'::text]))),
     CONSTRAINT operational_execution_trigger_reason_check CHECK ((trigger_reason = ANY (ARRAY['scheduled'::text, 'initial'::text])))
+);
+
+
+--
+-- Name: operational_learning; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.operational_learning (
+    id_learning uuid DEFAULT gen_random_uuid() NOT NULL,
+    id_account bigint NOT NULL,
+    id_customer integer NOT NULL,
+    id_cycle uuid NOT NULL,
+    status text DEFAULT 'queued'::text NOT NULL,
+    document_id text,
+    document_version integer DEFAULT 1 NOT NULL,
+    title text,
+    content jsonb,
+    evidence jsonb DEFAULT '[]'::jsonb NOT NULL,
+    attempt_count integer DEFAULT 0 NOT NULL,
+    next_attempt_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_attempt_at timestamp with time zone,
+    lease_token uuid,
+    lease_expires_at timestamp with time zone,
+    error_code text,
+    started_at timestamp with time zone,
+    completed_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT operational_learning_attempt_count_check CHECK ((attempt_count >= 0)),
+    CONSTRAINT operational_learning_check CHECK ((((status = 'completed'::text) AND (document_id IS NOT NULL) AND (title IS NOT NULL) AND (content IS NOT NULL) AND (completed_at IS NOT NULL)) OR (status <> 'completed'::text))),
+    CONSTRAINT operational_learning_document_version_check CHECK ((document_version >= 1)),
+    CONSTRAINT operational_learning_evidence_check CHECK ((jsonb_typeof(evidence) = 'array'::text)),
+    CONSTRAINT operational_learning_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'generating'::text, 'completed'::text, 'failed'::text])))
 );
 
 
@@ -1796,6 +1828,22 @@ ALTER TABLE ONLY public.operational_execution
 
 
 --
+-- Name: operational_learning operational_learning_id_cycle_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operational_learning
+    ADD CONSTRAINT operational_learning_id_cycle_key UNIQUE (id_cycle);
+
+
+--
+-- Name: operational_learning operational_learning_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operational_learning
+    ADD CONSTRAINT operational_learning_pkey PRIMARY KEY (id_learning);
+
+
+--
 -- Name: operational_stage_output operational_stage_output_id_execution_stage_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2213,6 +2261,20 @@ CREATE INDEX idx_operational_execution_customer_date ON public.operational_execu
 --
 
 CREATE INDEX idx_operational_execution_dispatch ON public.operational_execution USING btree (status, next_attempt_at, requested_at) WHERE (status = ANY (ARRAY['queued'::text, 'running'::text]));
+
+
+--
+-- Name: idx_operational_learning_customer_history; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_operational_learning_customer_history ON public.operational_learning USING btree (id_account, id_customer, created_at DESC);
+
+
+--
+-- Name: idx_operational_learning_queue; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_operational_learning_queue ON public.operational_learning USING btree (next_attempt_at, created_at) WHERE (status = ANY (ARRAY['queued'::text, 'failed'::text]));
 
 
 --
@@ -2858,6 +2920,30 @@ ALTER TABLE ONLY public.operational_execution
 
 
 --
+-- Name: operational_learning operational_learning_id_account_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operational_learning
+    ADD CONSTRAINT operational_learning_id_account_fkey FOREIGN KEY (id_account) REFERENCES public.accounts(id_account) ON DELETE CASCADE;
+
+
+--
+-- Name: operational_learning operational_learning_id_customer_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operational_learning
+    ADD CONSTRAINT operational_learning_id_customer_fkey FOREIGN KEY (id_customer) REFERENCES public.customer(id_customer) ON DELETE CASCADE;
+
+
+--
+-- Name: operational_learning operational_learning_id_cycle_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operational_learning
+    ADD CONSTRAINT operational_learning_id_cycle_fkey FOREIGN KEY (id_cycle) REFERENCES public.operational_cycle(id_cycle) ON DELETE CASCADE;
+
+
+--
 -- Name: operational_stage_output operational_stage_output_id_execution_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3045,5 +3131,5 @@ ALTER TABLE ONLY public.user_keys
 -- PostgreSQL database dump complete
 --
 
-\unrestrict ZBIqRtkdNu7pZwYuMQNs8242WStuyAeQQ2IA7s3CYXHnHNd7Vuns9vkH2dup5PH
+\unrestrict XDcraDzfFtomnv9rZrLOZvo7HBdI2aNlddMvdkXc6ZkRJoAHnT0RxKcbOjb5heC
 
