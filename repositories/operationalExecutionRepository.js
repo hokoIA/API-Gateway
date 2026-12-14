@@ -111,15 +111,45 @@ async function completeDecisionStage({ execution, content, evidence, decisions }
 }
 
 async function completeExecution({ idExecution, leaseToken }) {
-  const result = await pool.query(
-    `UPDATE public.operational_execution e SET status = 'completed', completed_at = now(),
-       lease_token = NULL, lease_expires_at = NULL, updated_at = now()
-     WHERE e.id_execution = $1 AND e.lease_token = $2 AND e.status = 'running'
-       AND NOT EXISTS (SELECT 1 FROM public.operational_stage_output o
-         WHERE o.id_execution = e.id_execution AND o.status <> 'completed')
-     RETURNING id_execution`, [idExecution, leaseToken]
-  );
-  return result.rowCount === 1;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await client.query(
+      `UPDATE public.operational_execution e SET status = 'completed', completed_at = now(),
+         lease_token = NULL, lease_expires_at = NULL, updated_at = now()
+       WHERE e.id_execution = $1 AND e.lease_token = $2 AND e.status = 'running'
+         AND NOT EXISTS (SELECT 1 FROM public.operational_stage_output o
+           WHERE o.id_execution = e.id_execution AND o.status <> 'completed')
+       RETURNING e.id_execution, e.id_cycle, e.operational_date`, [idExecution, leaseToken]
+    );
+    const completed = result.rows[0];
+    if (!completed) { await client.query('ROLLBACK'); return false; }
+
+    const closed = await client.query(
+      `UPDATE public.operational_cycle cycle
+       SET status = 'closed', closed_at = now(), updated_at = now()
+       WHERE cycle.id_cycle = $1 AND cycle.status = 'closing'
+         AND $2::date = (cycle.competence_month + interval '1 month - 1 day')::date
+         AND NOT EXISTS (
+           SELECT 1 FROM public.operational_execution pending
+           WHERE pending.id_cycle = cycle.id_cycle AND pending.status IN ('queued', 'running', 'failed')
+         )
+       RETURNING cycle.id_cycle`,
+      [completed.id_cycle, completed.operational_date]
+    );
+    if (closed.rows[0]) {
+      await client.query(
+        `UPDATE public.operational_decision SET status = 'expired', updated_at = now()
+         WHERE id_cycle = $1 AND status IN ('pending', 'accepted')`,
+        [completed.id_cycle]
+      );
+    }
+    await client.query('COMMIT');
+    return true;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally { client.release(); }
 }
 
 async function retryExecution({ idExecution, leaseToken, errorCode, delaySeconds }) {
