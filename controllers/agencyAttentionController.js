@@ -13,10 +13,10 @@ async function list(req, res) {
     });
     return res.json({ success: true, items });
   } catch (error) {
-    console.error('agency strategic attention list error:', error);
+    console.error('agency attention list error:', error);
     return res.status(500).json({
       success: false,
-      message: 'Não foi possível consultar a atenção estratégica.'
+      message: 'Não foi possível consultar o painel de atenção.'
     });
   }
 }

@@ -30,6 +30,35 @@ async function listStrategicAttention({ idAccount, limit = 20 }) {
        UNION ALL
 
        SELECT
+         'operational_decision_pending'::text AS type,
+         'high'::text AS priority,
+         1::int AS priority_order,
+         c.id_customer,
+         c.name AS customer_name,
+         e.id_execution,
+         d.id_decision,
+         d.title,
+         NULL::text AS execution_status,
+         d.created_at AS occurred_at
+       FROM public.operational_decision d
+       JOIN public.operational_cycle cycle
+         ON cycle.id_cycle = d.id_cycle
+        AND cycle.id_account = d.id_account
+        AND cycle.id_customer = d.id_customer
+       JOIN public.operational_execution e
+         ON e.id_execution = d.id_execution
+       JOIN public.customer c ON c.id_customer = d.id_customer
+       JOIN public."user" owner
+         ON owner.id_user = c.id_user
+        AND owner.id_account = d.id_account
+       WHERE d.id_account = $1
+         AND d.status = 'pending'
+         AND cycle.status = 'active'
+         AND c.status = 'active'
+
+       UNION ALL
+
+       SELECT
          'strategic_execution_failed'::text AS type,
          'medium'::text AS priority,
          2::int AS priority_order,
