@@ -127,6 +127,50 @@ async function retryFailedExecution({ idAccount, idCustomer, idExecution }) {
   return result.rows[0] || null;
 }
 
+async function listCurrentDecisions({ idAccount, idCustomer }) {
+  const result = await pool.query(
+    `SELECT d.id_decision, d.id_execution, d.title, d.decision_text, d.rationale,
+            d.expected_impact, d.risks, d.confidence, d.status, d.created_at, d.decided_at,
+            c.id_cycle, c.competence_month, e.operational_date
+     FROM public.operational_decision d
+     JOIN public.operational_cycle c ON c.id_cycle = d.id_cycle
+     JOIN public.operational_execution e ON e.id_execution = d.id_execution
+     WHERE d.id_account = $1 AND d.id_customer = $2 AND c.status = 'active'
+       AND d.status IN ('pending', 'accepted')
+     ORDER BY CASE d.status WHEN 'pending' THEN 0 ELSE 1 END, d.created_at DESC`,
+    [idAccount, idCustomer]
+  );
+  return result.rows;
+}
+
+async function acceptDecision({ idAccount, idCustomer, idDecision, idUser }) {
+  const result = await pool.query(
+    `UPDATE public.operational_decision d
+     SET status = 'accepted', decided_by_user_id = $4, decided_at = now(), updated_at = now()
+     FROM public.operational_cycle c
+     WHERE d.id_cycle = c.id_cycle AND d.id_decision = $1
+       AND d.id_account = $2 AND d.id_customer = $3
+       AND d.status = 'pending' AND c.status = 'active'
+     RETURNING d.id_decision, d.id_execution, d.title, d.decision_text, d.rationale,
+               d.expected_impact, d.risks, d.confidence, d.status, d.created_at, d.decided_at`,
+    [idDecision, idAccount, idCustomer, idUser]
+  );
+  return result.rows[0] || null;
+}
+
+async function discardDecision({ idAccount, idCustomer, idDecision }) {
+  const result = await pool.query(
+    `DELETE FROM public.operational_decision d
+     USING public.operational_cycle c
+     WHERE d.id_cycle = c.id_cycle AND d.id_decision = $1
+       AND d.id_account = $2 AND d.id_customer = $3
+       AND d.status = 'pending' AND c.status = 'active'
+     RETURNING d.id_decision`,
+    [idDecision, idAccount, idCustomer]
+  );
+  return result.rows[0] || null;
+}
+
 async function dispatchDaily({ operationalDate, currentCompetence }) {
   return withTransaction(async (client) => {
     const customers = await client.query(
@@ -181,10 +225,13 @@ async function dispatchDaily({ operationalDate, currentCompetence }) {
 }
 
 module.exports = {
+  acceptDecision,
+  discardDecision,
   dispatchDaily,
   getCurrentCycle,
   getCycle,
   listCycles,
+  listCurrentDecisions,
   retryFailedExecution,
   startFirstCycle
 };

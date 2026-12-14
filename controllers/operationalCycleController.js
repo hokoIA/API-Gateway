@@ -96,6 +96,52 @@ async function retry(req, res) {
   }
 }
 
+async function listDecisions(req, res) {
+  try {
+    const items = await repository.listCurrentDecisions({
+      idAccount: req.user.id_account,
+      idCustomer: Number(req.params.id_customer)
+    });
+    return res.json({ success: true, items });
+  } catch (error) {
+    console.error('operational decisions list error:', error.code || error.message);
+    return res.status(500).json({ success: false, message: 'Não foi possível consultar as decisões do ciclo.' });
+  }
+}
+
+async function acceptDecision(req, res) {
+  if (!uuid(req.params.id_decision)) return res.status(400).json({ success: false, message: 'Decisão inválida.' });
+  try {
+    const decision = await repository.acceptDecision({
+      idAccount: req.user.id_account,
+      idCustomer: Number(req.params.id_customer),
+      idDecision: req.params.id_decision,
+      idUser: req.user.id
+    });
+    if (!decision) return res.status(409).json({ success: false, message: 'A decisão não está disponível para aceite.' });
+    return res.json({ success: true, decision });
+  } catch (error) {
+    console.error('operational decision accept error:', error.code || error.message);
+    return res.status(500).json({ success: false, message: 'Não foi possível aceitar a decisão.' });
+  }
+}
+
+async function discardDecision(req, res) {
+  if (!uuid(req.params.id_decision)) return res.status(400).json({ success: false, message: 'Decisão inválida.' });
+  try {
+    const decision = await repository.discardDecision({
+      idAccount: req.user.id_account,
+      idCustomer: Number(req.params.id_customer),
+      idDecision: req.params.id_decision
+    });
+    if (!decision) return res.status(409).json({ success: false, message: 'A decisão não está disponível para descarte.' });
+    return res.json({ success: true, id_decision: decision.id_decision });
+  } catch (error) {
+    console.error('operational decision discard error:', error.code || error.message);
+    return res.status(500).json({ success: false, message: 'Não foi possível descartar a decisão.' });
+  }
+}
+
 async function dispatchDaily(req, res) {
   const operationalDate = String(req.body?.operational_date || '');
   const currentCompetence = String(req.body?.current_competence || '');
@@ -111,4 +157,4 @@ async function dispatchDaily(req, res) {
   }
 }
 
-module.exports = { current, dispatchDaily, get, list, retry, start };
+module.exports = { acceptDecision, current, discardDecision, dispatchDaily, get, list, listDecisions, retry, start };
