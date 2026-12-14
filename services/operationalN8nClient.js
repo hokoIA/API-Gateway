@@ -9,9 +9,18 @@ function error(code, cause) {
 
 function configuration() {
   return {
-    observeUrl: String(process.env.N8N_OPERATIONAL_OBSERVE_WEBHOOK_URL || '').trim(),
-    interpretUrl: String(process.env.N8N_OPERATIONAL_INTERPRET_WEBHOOK_URL || '').trim(),
-    decideUrl: String(process.env.N8N_OPERATIONAL_DECIDE_WEBHOOK_URL || '').trim(),
+    observeUrl: String(
+      process.env.N8N_OPERATIONAL_OBSERVE_WEBHOOK_URL ||
+      'https://n8n.hokoainalytics.com/webhook/operational/observe'
+    ).trim(),
+    interpretUrl: String(
+      process.env.N8N_OPERATIONAL_INTERPRET_WEBHOOK_URL ||
+      'https://n8n.hokoainalytics.com/webhook/operational/interpret'
+    ).trim(),
+    decideUrl: String(
+      process.env.N8N_OPERATIONAL_DECIDE_WEBHOOK_URL ||
+      'https://n8n.hokoainalytics.com/webhook/operational/decide'
+    ).trim(),
     secret: String(
       process.env.OPERATIONAL_N8N_SHARED_SECRET || process.env.ACTIVATION_N8N_SHARED_SECRET || ''
     ).trim(),

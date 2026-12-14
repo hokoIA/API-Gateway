@@ -96,7 +96,7 @@ async function processNext(dependencies = {}) {
 }
 
 function startOperationalExecutionWorker(dependencies = {}) {
-  if (String(process.env.OPERATIONAL_EXECUTION_WORKER_ENABLED || '').toLowerCase() !== 'true') return null;
+  if (String(process.env.OPERATIONAL_EXECUTION_WORKER_ENABLED || 'true').toLowerCase() === 'false') return null;
   validateConfiguration();
   let running = false;
   const tick = async () => {
