@@ -18,7 +18,8 @@ async function main() {
         WHEN 'observe' THEN COALESCE((content ->> 'total_fontes')::integer, 0)
         WHEN 'interpret' THEN COALESCE(jsonb_array_length(content -> 'interpretacoes'), 0)
         WHEN 'decide' THEN COALESCE((content ->> 'total_decisoes')::integer, jsonb_array_length(content -> 'decisoes'), 0)
-      END AS item_count
+      END AS item_count,
+      CASE WHEN stage = 'observe' THEN content -> 'contexto' -> 'source_availability' ELSE NULL END AS source_availability
     FROM public.operational_stage_output ORDER BY updated_at DESC LIMIT 30`),
   pool.query(`SELECT count(*)::integer AS total,
       count(*) FILTER (WHERE status = 'pending')::integer AS pending
