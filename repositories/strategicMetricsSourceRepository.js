@@ -15,7 +15,7 @@ function toIsoDate(value) {
 
 // Reads only metrics already persisted by the existing synchronization flows.
 // It does not call platform APIs and never exposes integration credentials.
-async function getStrategicMetricSources({ idAccount, idCustomer }, query = pool.query.bind(pool)) {
+async function getStrategicMetricSources({ idAccount, idCustomer, asOfDate = null }, query = pool.query.bind(pool)) {
   const result = await query(
     `WITH scoped_customer AS (
        SELECT c.id_customer
@@ -33,6 +33,7 @@ async function getStrategicMetricSources({ idAccount, idCustomer }, query = pool
        FROM public.facebook f
        JOIN scoped_customer c ON c.id_customer = f.id_customer
        WHERE f.data IS NOT NULL
+         AND ($3::date IS NULL OR (f.data AT TIME ZONE 'UTC')::date <= $3::date)
        GROUP BY (f.data AT TIME ZONE 'UTC')::date
      ),
      instagram_daily AS (
@@ -42,6 +43,7 @@ async function getStrategicMetricSources({ idAccount, idCustomer }, query = pool
               MAX(COALESCE(i.followers, 0))::bigint AS followers
        FROM public.instagram i
        JOIN scoped_customer c ON c.id_customer = i.id_customer
+       WHERE $3::date IS NULL OR (i.data AT TIME ZONE 'UTC')::date <= $3::date
        GROUP BY (i.data AT TIME ZONE 'UTC')::date
      ),
      google_analytics_daily AS (
@@ -53,6 +55,7 @@ async function getStrategicMetricSources({ idAccount, idCustomer }, query = pool
               MAX(g.search_volume)::bigint AS search_volume
        FROM public.google_analytics g
        JOIN scoped_customer c ON c.id_customer = g.id_customer
+       WHERE $3::date IS NULL OR (g.data AT TIME ZONE 'UTC')::date <= $3::date
        GROUP BY (g.data AT TIME ZONE 'UTC')::date
      ),
      linkedin_daily AS (
@@ -61,6 +64,7 @@ async function getStrategicMetricSources({ idAccount, idCustomer }, query = pool
               MAX(l.followers)::bigint AS followers
        FROM public.linkedin l
        JOIN scoped_customer c ON c.id_customer = l.id_customer
+       WHERE $3::date IS NULL OR l.data::date <= $3::date
        GROUP BY l.data::date
      ),
      metric_items AS (
@@ -227,7 +231,7 @@ async function getStrategicMetricSources({ idAccount, idCustomer }, query = pool
      SELECT platform, item_start, item_end, reference, content
      FROM all_items
      ORDER BY platform, item_order, item_date`,
-    [Number(idAccount), Number(idCustomer)]
+    [Number(idAccount), Number(idCustomer), asOfDate || null]
   );
 
   const grouped = new Map();

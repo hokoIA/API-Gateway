@@ -4,7 +4,7 @@ const { getStrategicMetricSources } = require('../repositories/strategicMetricsS
 async function collectOperationalSources({ idAccount, idCustomer, idExecution, operationalDate }) {
   const [manifest, metrics] = await Promise.all([
     getStrategicSourceManifest({ idAccount, idCustomer }),
-    getStrategicMetricSources({ idAccount, idCustomer })
+    getStrategicMetricSources({ idAccount, idCustomer, asOfDate: operationalDate })
   ]);
   if (!manifest) {
     const error = new Error('operational_customer_not_found');
@@ -22,6 +22,23 @@ async function collectOperationalSources({ idAccount, idCustomer, idExecution, o
     },
     items: source.items.filter((item) => String(item.referencia || '').includes(competence))
   })).filter((source) => source.items.length > 0);
+  const metricByPlatform = new Map(metrics.map((source) => [source.platform, source]));
+  const sourceAvailability = manifest.integrations.map((integration) => {
+    const metric = metricByPlatform.get(integration.platform);
+    const connected = String(integration.status || '').toLowerCase() === 'connected';
+    let availability = 'not_connected';
+    if (connected && !metric) availability = 'unavailable';
+    else if (connected && metric?.period_end === operationalDate) availability = 'fresh';
+    else if (connected && metric) availability = 'stale';
+    return {
+      platform: integration.platform,
+      integration_status: integration.status,
+      availability,
+      period_start: metric?.period_start || null,
+      period_end: metric?.period_end || null,
+      expected_through: operationalDate
+    };
+  });
   return {
     sources,
     context: {
@@ -31,7 +48,8 @@ async function collectOperationalSources({ idAccount, idCustomer, idExecution, o
       customer: manifest.customer,
       current_goals: manifest.current_goals,
       current_strategic_goals: manifest.current_strategic_goals,
-      integration_availability: manifest.integrations
+      integration_availability: manifest.integrations,
+      source_availability: sourceAvailability
     }
   };
 }
