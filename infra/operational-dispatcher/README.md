@@ -1,4 +1,4 @@
-# Despachante diário do Ciclo Operacional
+# Despachante diário do Ciclo Rotineiro
 
 O EventBridge Scheduler chama uma Lambda On-Demand às 00:15 em `America/Sao_Paulo`. A Lambda calcula o dia operacional anterior e chama somente a rota interna do Gateway. Ela não acessa RDS nem n8n e não aguarda o processamento OID.
 

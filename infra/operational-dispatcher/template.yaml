@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: Despachante diario enxuto do Ciclo Operacional ho.ko.
+Description: Despachante diario enxuto do Ciclo Rotineiro ho.ko.
 
 Parameters:
   GatewayBaseUrl:

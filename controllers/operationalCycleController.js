@@ -24,7 +24,7 @@ async function start(req, res) {
     return res.status(result.created ? 201 : 200).json({ success: true, ...result });
   } catch (error) {
     console.error('operational cycle start error:', error.code || error.message);
-    return res.status(500).json({ success: false, message: 'Não foi possível iniciar o ciclo operacional.' });
+    return res.status(500).json({ success: false, message: 'Não foi possível iniciar o ciclo rotineiro.' });
   }
 }
 
@@ -153,7 +153,7 @@ async function dispatchDaily(req, res) {
     return res.status(202).json({ success: true, ...result });
   } catch (error) {
     console.error('operational daily dispatch error:', error.code || error.message);
-    return res.status(500).json({ success: false, message: 'Não foi possível despachar o ciclo operacional.' });
+    return res.status(500).json({ success: false, message: 'Não foi possível despachar o ciclo rotineiro.' });
   }
 }
 
